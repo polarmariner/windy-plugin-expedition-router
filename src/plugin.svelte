@@ -67,7 +67,7 @@
                     <button class="pill-btn pill-btn--red" on:click={cancelSampling}>Stop</button>
                 {/if}
             </div>
-            <div class="cc-hint">Tip: Right-click any WP dot on the map to delete it.</div>
+            <div class="cc-hint">Tip: Click any WP dot on the map to delete it.</div>
 
             {#if routeEditorOpen}
                 <div class="cc-wp-drawer">
@@ -149,8 +149,10 @@
                     <option value="gfs">GFS</option>
                 </select>
                 <select class="cc-select" bind:value={stepMinutes} on:change={saveWorkingState}>
-                    <option value={60}>1h step</option>
                     <option value={30}>30m step</option>
+                    <option value={60}>1h step</option>
+                    <option value={180}>3h step</option>
+                    <option value={360}>6h step</option>
                 </select>
                 <select class="cc-select" bind:value={pdfStepHours} on:change={saveWorkingState}>
                     <option value={1}>PDF 1h</option>
@@ -255,10 +257,14 @@
             <button class="pill-btn" on:click={resetWidgetPosition}>Reset Viewer Pos</button>
             <button class="pill-btn pill-btn--ghost" on:click={closePlugin}>Close Plugin</button>
         </div>
+
+        <div class="guide-credit">
+            {title} · v{version} · Julian McGale (julianmcgale.com)
+        </div>
     </div>
 </section>
 
-<!-- FLOATING VIEWING CENTRE (positioned above Windy's bottom timeline) -->
+<!-- FLOATING VIEWING CENTRE (minimized by default, positioned above Windy's bottom timeline) -->
 <div
     class="exp-viewer {minimized ? 'exp-viewer--min' : ''}"
     style={widgetPos ? `left: ${widgetPos.left}px; top: ${widgetPos.top}px; bottom: auto; transform: none;` : ''}
@@ -320,190 +326,81 @@
                 </div>
             {/if}
 
-            <!-- Transposed Forecast Table (Parameters Vertical, Times Horizontal) -->
+            <!-- Compact 3-Row Auto-Centering Forecast Table -->
             {#if samples.length > 0}
-                <div class="table-wrap table-wrap--transposed">
-                    <table class="transposed-table">
+                <div class="table-wrap">
+                    <table>
                         <thead>
                             <tr>
-                                <th class="sticky-col">ETA ({useLocalTime ? 'LOC' : 'UTC'})</th>
-                                {#each samples as s, idx}
-                                    <th
-                                        id="exp-col-{idx}"
-                                        class="time-col {s.overLimit ? 'col-alert' : ''} {selectedRowIdx === idx ? 'col-selected' : ''}"
-                                        on:click={() => selectSampleRow(s, idx)}
-                                    >
-                                        {formatEta(s.ts)}
-                                    </th>
-                                {/each}
+                                <th>ETA ({useLocalTime ? 'LOC' : 'UTC'})</th>
+                                <th>Leg</th>
+                                <th>Spd</th>
+                                {#if cols.icon}<th>Wx</th>{/if}
+                                {#if cols.wind}<th>Wind / Gust (kt)</th>{/if}
+                                {#if cols.waves}
+                                    <th>Wind Wave</th>
+                                    <th>Swell</th>
+                                {/if}
+                                {#if cols.wavePower}<th>Wave Pwr</th>{/if}
+                                {#if cols.current}<th>Current (kt)</th>{/if}
+                                {#if cols.tide}<th>Tide</th>{/if}
+                                {#if cols.precip}<th>Precip / Snow</th>{/if}
+                                {#if cols.vis}<th>Vis / Cloud</th>{/if}
+                                {#if cols.pressure}<th>MSLP</th>{/if}
+                                {#if cols.temp}<th>Air / SST</th>{/if}
+                                {#if cols.astro}<th>Sunrise / Set</th>{/if}
                             </tr>
                         </thead>
                         <tbody>
-                            <tr>
-                                <th class="sticky-col">Leg / Spd</th>
-                                {#each samples as s, idx}
-                                    <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                        L{s.legIndex + 1} · {s.speedKt}kt
-                                    </td>
-                                {/each}
-                            </tr>
-
-                            {#if cols.icon}
-                                <tr>
-                                    <th class="sticky-col">Wx</th>
-                                    {#each samples as s, idx}
-                                        <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                            {s.wxIcon ?? '—'}
-                                        </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.wind}
-                                <tr>
-                                    <th class="sticky-col">Wind / Gust</th>
-                                    {#each samples as s, idx}
-                                        <td
-                                            class={selectedRowIdx === idx ? 'col-selected' : ''}
-                                            style="background: {windBgColor(s.windKtNum)};"
-                                            on:click={() => selectSampleRow(s, idx)}
-                                        >
-                                            {s.windKt ?? '—'}/{s.gustKt ?? '—'}
+                            {#each samples as s, idx}
+                                <tr
+                                    id="exp-row-{idx}"
+                                    class="{s.overLimit ? 'row-alert' : ''} {selectedRowIdx === idx ? 'row-selected' : ''}"
+                                    on:click={() => selectSampleRow(s, idx)}
+                                >
+                                    <td>{formatEta(s.ts)}</td>
+                                    <td>L{s.legIndex + 1}</td>
+                                    <td>{s.speedKt}</td>
+                                    {#if cols.icon}<td>{s.wxIcon ?? '—'}</td>{/if}
+                                    {#if cols.wind}
+                                        <td style="background: {windBgColor(s.windKtNum)};">
+                                            {s.windKt ?? '—'} / {s.gustKt ?? '—'}
                                             {#if s.windDirDeg != null}
                                                 <span class="dir-arrow" style="transform: rotate({s.windDirDeg}deg)">↓</span> {s.windDirDeg}°
                                             {/if}
                                         </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.waves}
-                                <tr>
-                                    <th class="sticky-col">Wind Wave</th>
-                                    {#each samples as s, idx}
-                                        <td
-                                            class={selectedRowIdx === idx ? 'col-selected' : ''}
-                                            style="background: {waveBgColor(parseFloat(s.windWaveM || '0') || undefined)};"
-                                            on:click={() => selectSampleRow(s, idx)}
-                                        >
+                                    {/if}
+                                    {#if cols.waves}
+                                        <td style="background: {waveBgColor(parseFloat(s.windWaveM || '0') || undefined)};">
                                             {s.windWaveM ?? '—'}m ({s.windWaveP ?? '—'}s)
                                             {#if s.windWaveDirDeg != null}
                                                 <span class="dir-arrow" style="transform: rotate({s.windWaveDirDeg}deg)">↓</span>
                                             {/if}
                                         </td>
-                                    {/each}
-                                </tr>
-                                <tr>
-                                    <th class="sticky-col">Swell</th>
-                                    {#each samples as s, idx}
-                                        <td
-                                            class={selectedRowIdx === idx ? 'col-selected' : ''}
-                                            style="background: {waveBgColor(parseFloat(s.swellM || '0') || undefined)};"
-                                            on:click={() => selectSampleRow(s, idx)}
-                                        >
+                                        <td style="background: {waveBgColor(parseFloat(s.swellM || '0') || undefined)};">
                                             {s.swellM ?? '—'}m ({s.swellP ?? '—'}s)
                                             {#if s.swellDirDeg != null}
                                                 <span class="dir-arrow" style="transform: rotate({s.swellDirDeg}deg)">↓</span>
                                             {/if}
                                         </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.wavePower}
-                                <tr>
-                                    <th class="sticky-col">Wave Pwr</th>
-                                    {#each samples as s, idx}
-                                        <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                            {s.wavePowerKw ?? '—'} kW/m
-                                        </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.current}
-                                <tr>
-                                    <th class="sticky-col">Current (kt)</th>
-                                    {#each samples as s, idx}
-                                        <td
-                                            class={selectedRowIdx === idx ? 'col-selected' : ''}
-                                            style="background: {currentBgColor(s.currentKtNum, s.currentDirDeg, s.legBearing)};"
-                                            on:click={() => selectSampleRow(s, idx)}
-                                        >
+                                    {/if}
+                                    {#if cols.wavePower}<td>{s.wavePowerKw ?? '—'} kW/m</td>{/if}
+                                    {#if cols.current}
+                                        <td style="background: {currentBgColor(s.currentKtNum, s.currentDirDeg, s.legBearing)};">
                                             {s.currentKt ?? 'N/A'}
                                             {#if s.currentDirDeg != null}
                                                 <span class="dir-arrow" style="transform: rotate({s.currentDirDeg}deg)">↑</span> {s.currentDirDeg}°
                                             {/if}
                                         </td>
-                                    {/each}
+                                    {/if}
+                                    {#if cols.tide}<td>{s.tideDisplay ?? 'N/A'}</td>{/if}
+                                    {#if cols.precip}<td>{s.precipMm ?? '—'}mm / {s.snowMm ?? '—'}mm</td>{/if}
+                                    {#if cols.vis}<td>{s.visKm ?? '—'} / {s.cloudPct ?? '—'}</td>{/if}
+                                    {#if cols.pressure}<td>{s.mslp ?? '—'} hPa</td>{/if}
+                                    {#if cols.temp}<td>{s.airTemp ?? '—'}° / {s.sst ?? '—'}°</td>{/if}
+                                    {#if cols.astro}<td>{s.sunrise ?? '—'}/{s.sunset ?? '—'} {s.moonIcon ?? ''}</td>{/if}
                                 </tr>
-                            {/if}
-
-                            {#if cols.tide}
-                                <tr>
-                                    <th class="sticky-col">Tide</th>
-                                    {#each samples as s, idx}
-                                        <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                            {s.tideDisplay ?? 'N/A'}
-                                        </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.precip}
-                                <tr>
-                                    <th class="sticky-col">Precip / Snow</th>
-                                    {#each samples as s, idx}
-                                        <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                            {s.precipMm ?? '—'} / {s.snowMm ?? '—'}mm
-                                        </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.vis}
-                                <tr>
-                                    <th class="sticky-col">Vis / Cloud</th>
-                                    {#each samples as s, idx}
-                                        <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                            {s.visKm ?? '—'} / {s.cloudPct ?? '—'}
-                                        </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.pressure}
-                                <tr>
-                                    <th class="sticky-col">MSLP</th>
-                                    {#each samples as s, idx}
-                                        <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                            {s.mslp ?? '—'} hPa
-                                        </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.temp}
-                                <tr>
-                                    <th class="sticky-col">Air / SST</th>
-                                    {#each samples as s, idx}
-                                        <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                            {s.airTemp ?? '—'}° / {s.sst ?? '—'}°
-                                        </td>
-                                    {/each}
-                                </tr>
-                            {/if}
-
-                            {#if cols.astro}
-                                <tr>
-                                    <th class="sticky-col">Sunrise / Set</th>
-                                    {#each samples as s, idx}
-                                        <td class={selectedRowIdx === idx ? 'col-selected' : ''} on:click={() => selectSampleRow(s, idx)}>
-                                            {s.sunrise ?? '—'}/{s.sunset ?? '—'} {s.moonIcon ?? ''}
-                                        </td>
-                                    {/each}
-                                </tr>
-                            {/if}
+                            {/each}
                         </tbody>
                     </table>
                 </div>
@@ -522,7 +419,7 @@
             </div>
             <div class="guide-body">
                 <h3>Quick Start on the Bridge</h3>
-                <p>1. Set your <strong>Route Default Spd</strong> if needed, click <strong>Plot Waypoints</strong>, and click along your intended track (or drop a <code>.gpx</code> file onto the Control Centre). Right-click any waypoint dot on the map to delete it. 2. Open <strong>Edit WPs</strong> to fine-tune DDM coordinates, insert mid-leg waypoints, or give an individual leg a slower/faster speed for weather routing. 3. Choose your Departure time (UTC or Local) and click green <strong>Calculate</strong>. 4. Scrub the timeline in the Viewing Centre to watch your ETA, weather, current alignment, and the cyan vessel marker step down the track.</p>
+                <p>1. Set your <strong>Route Default Spd</strong> if needed, click <strong>Plot Waypoints</strong>, and click along your intended track (or drop a <code>.gpx</code> file onto the Control Centre). Click any waypoint dot on the map to delete it. 2. Open <strong>Edit WPs</strong> to fine-tune DDM coordinates, insert mid-leg waypoints, or give an individual leg a slower/faster speed for weather routing. 3. Choose your Departure time (UTC or Local) and click green <strong>Calculate</strong>. 4. Scrub the timeline in the Viewing Centre to watch your ETA, weather, current alignment, and the cyan vessel marker step down the track.</p>
 
                 <h3>What Each Number Means — And Where It Comes From</h3>
                 <p><strong>ETAs & Leg Speeds:</strong> Arrival times are calculated straight from leg distance (great-circle/rhumb approximation between WPs) and the leg speed you set—never auto-shifted by model currents, so you stay in command of your speed plan. <strong>Wind, Waves & Swell:</strong> Atmospheric wind and primary swell (<code>swell1</code>) are pulled from Windy's selected atmospheric and wave models, while local wind waves (height, period, and direction) are pulled from Open-Meteo Marine so wind sea is never mixed with combined significant wave height. <strong>Wave Power:</strong> Uses Windy's wave energy field (<code>wavesPower</code>) or a deep-water energy estimate (P ≈ 0.49 · Hs² · Te in kW/m) from the dominant wave train—useful for judging how hard sea state will work the hull, though shallow water and refraction change real-world behavior. <strong>Currents, Visibility & Clouds:</strong> Pulled from Open-Meteo Marine and Forecast models. Current cells shade green when setting with your leg bearing (cos alignment above 0.25) and red when opposing (cos alignment below -0.25); treat that as directional context alongside your chart and local knowledge.</p>
@@ -537,7 +434,7 @@
                 <p>Send NMEA 0183 (<code>RMC</code> / <code>GGA</code>) over TCP from OpenCPN or your shipboard bridge feed to a local WebSocket relay on <code>ws://localhost:8085</code>, click <strong>Conn</strong>, and use <strong>Snap WP1</strong> to start your passage plan from your live fix.</p>
 
                 <div class="guide-credit">
-                    Marine Passage Planner · v{version} · Julian McGale (julianmcgale.com)
+                    {title} · v{version} · Julian McGale (julianmcgale.com)
                 </div>
             </div>
         </div>
@@ -582,7 +479,10 @@
                             <th>Spd</th>
                             {#if cols.icon}<th>Wx</th>{/if}
                             {#if cols.wind}<th>Wind / Gust (kt)</th>{/if}
-                            {#if cols.waves}<th>Wind Wave | Swell</th>{/if}
+                            {#if cols.waves}
+                                <th>Wind Wave</th>
+                                <th>Swell</th>
+                            {/if}
                             {#if cols.wavePower}<th>Wave Pwr</th>{/if}
                             {#if cols.current}<th>Current (kt)</th>{/if}
                             {#if cols.tide}<th>Tide</th>{/if}
@@ -612,12 +512,14 @@
                                     </td>
                                 {/if}
                                 {#if cols.waves}
-                                    <td style="background: {waveBgColor(s.maxWaveNum)};">
+                                    <td style="background: {waveBgColor(parseFloat(s.windWaveM || '0') || undefined)};">
                                         {s.windWaveM ?? '—'}m ({s.windWaveP ?? '—'}s)
                                         {#if s.windWaveDirDeg != null}
                                             <span class="dir-arrow" style="transform: rotate({s.windWaveDirDeg}deg)">↓</span>
                                         {/if}
-                                        | {s.swellM ?? '—'}m ({s.swellP ?? '—'}s)
+                                    </td>
+                                    <td style="background: {waveBgColor(parseFloat(s.swellM || '0') || undefined)};">
+                                        {s.swellM ?? '—'}m ({s.swellP ?? '—'}s)
                                         {#if s.swellDirDeg != null}
                                             <span class="dir-arrow" style="transform: rotate({s.swellDirDeg}deg)">↓</span>
                                         {/if}
@@ -663,7 +565,6 @@
     const TIDE_CACHE_KEY = 'exp_router_tide_cache_v1';
     const WORK_STATE_KEY = 'exp_router_working_state_v1';
 
-    const MAX_ROUTE_SAMPLES = 20;
     const REQUEST_CONCURRENCY = 2;
 
     const storeGuard = new StoreGuard();
@@ -757,7 +658,7 @@
     let selectedRowIdx = -1;
 
     let useLocalTime = false;
-    let minimized = false;
+    let minimized = true;
     let routeEditorOpen = false;
     let popoutOpen = false;
     let guideOpen = false;
@@ -1173,7 +1074,7 @@
     }
 
     async function fetchOpenMeteoPoint(lat: number, lon: number, signal?: AbortSignal) {
-        const key = `om:${lat.toFixed(2)},${lon.toFixed(2)}`;
+        const key = `om:${lat.toFixed(1)},${lon.toFixed(1)}`;
         if (pointCache.has(key)) return pointCache.get(key);
 
         const marineUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&hourly=ocean_current_velocity,ocean_current_direction,wind_wave_height,wind_wave_direction,wind_wave_period&forecast_days=7&timezone=UTC`;
@@ -1441,9 +1342,9 @@
                 interactive: false,
             }).addTo(map);
         }
-        const colEl = document.getElementById(`exp-col-${idx}`);
-        if (colEl) {
-            colEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+        const rowEl = document.getElementById(`exp-row-${idx}`);
+        if (rowEl) {
+            rowEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
         try {
             if (store && typeof (store as any).set === 'function') {
@@ -1471,15 +1372,29 @@
                 offset: [0, -5],
                 className: 'exp-wp-label',
             });
+
+            // Click WP dot to open a compact Delete popup
+            const popupEl = document.createElement('div');
+            popupEl.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;font-family:-apple-system,sans-serif;';
+            const labelEl = document.createElement('strong');
+            labelEl.textContent = `WP ${idx + 1}`;
+            const delBtn = document.createElement('button');
+            delBtn.textContent = 'Delete';
+            delBtn.style.cssText = 'background:#dc2626;color:#fff;border:none;border-radius:4px;padding:3px 8px;cursor:pointer;font-size:11px;font-weight:600;';
+            delBtn.onclick = (ev) => {
+                ev.stopPropagation();
+                marker.closePopup();
+                removeWaypoint(idx);
+            };
+            popupEl.appendChild(labelEl);
+            popupEl.appendChild(delBtn);
+            marker.bindPopup(popupEl, { closeButton: false, offset: [0, -6] });
+
             marker.on('dragend', () => {
                 const pos = marker.getLatLng();
                 waypoints[idx].lat = pos.lat;
                 waypoints[idx].lon = pos.lng;
                 recalculateRoute();
-            });
-            marker.on('contextmenu', (ev: L.LeafletMouseEvent) => {
-                L.DomEvent.stopPropagation(ev);
-                removeWaypoint(idx);
             });
             markers.push(marker);
         });
@@ -1600,7 +1515,7 @@
     }
 
     async function fetchWindyCached(model: string, lat: number, lon: number, timeoutMs = 4500): Promise<any> {
-        const key = `w:${model}:${lat.toFixed(2)},${lon.toFixed(2)}`;
+        const key = `w:${model}:${lat.toFixed(1)},${lon.toFixed(1)}`;
         if (pointCache.has(key)) return pointCache.get(key);
 
         const res = await new Promise((resolve, reject) => {
@@ -1668,16 +1583,6 @@
         return list;
     }
 
-    function downsampleTasks<T>(allTasks: T[], maxCount: number): T[] {
-        if (allTasks.length <= maxCount) return allTasks;
-        const sampled: T[] = [];
-        const step = (allTasks.length - 1) / (maxCount - 1);
-        for (let i = 0; i < maxCount; i++) {
-            sampled.push(allTasks[Math.round(i * step)]);
-        }
-        return sampled;
-    }
-
     async function sampleWeatherAlongRoute() {
         if (waypoints.length < 2) {
             sampleStatus = 'Plot at least 2 waypoints first.';
@@ -1718,7 +1623,7 @@
                 speedKt: number;
             }
 
-            const rawTasks: PendingSample[] = [];
+            const tasks: PendingSample[] = [];
             for (let i = 0; i < waypoints.length - 1; i++) {
                 const wpA = waypoints[i];
                 const wpB = waypoints[i + 1];
@@ -1730,7 +1635,7 @@
 
                 for (let s = 0; s < steps; s++) {
                     const frac = steps === 1 ? 0 : s / steps;
-                    rawTasks.push({
+                    tasks.push({
                         lat: wpA.lat + (wpB.lat - wpA.lat) * frac,
                         lon: wpA.lon + (wpB.lon - wpA.lon) * frac,
                         ts: currentMs + s * stepMs,
@@ -1741,8 +1646,6 @@
                 }
                 currentMs += legMs;
             }
-
-            const tasks = downsampleTasks(rawTasks, MAX_ROUTE_SAMPLES);
 
             let tideHeights: Array<{ dt: number; height: number }> | null = null;
             let tideNote = '';
@@ -1900,7 +1803,6 @@
                                 if (wwD != null && !Number.isNaN(wwD)) row.windWaveDirDeg = Math.round(Number(wwD));
                             }
 
-                            // Fallback wave power calculation if Windy wavesPower wasn't provided
                             if (!row.wavePowerKw) {
                                 const wwM = parseFloat(row.windWaveM || '0') || 0;
                                 const swM = parseFloat(row.swellM || '0') || 0;
@@ -1960,7 +1862,7 @@
             const nnLabel = `nearest ≤${nearestMin}m`;
             sampleStatus = lastErr
                 ? `${samples.length} pts (${modelLabel} + ${waveModel} + Open-Meteo, ${nnLabel}${tideNote}) — ${lastErr}`
-                : `${samples.length} pts (${modelLabel} + ${waveModel} + Open-Meteo, ${nnLabel}${tideNote})`;
+                : `${samples.length} pts (${modelLabel} + ${waveModel} + Open-Meteo, ${stepMinutes}m step, ${nnLabel}${tideNote})`;
         } catch (err: any) {
             if (!signal.aborted && jobId === activeJobId) {
                 sampleStatus = `Error: ${err?.message || String(err)}`;
@@ -2064,16 +1966,19 @@
 </script>
 
 <style lang="less">
-    /* SINGLE-SCROLL SIDEBAR INSIDE WINDY RHPANE */
+    /* DARK NAVY EDGE-TO-EDGE SIDEBAR INSIDE WINDY RHPANE */
     .exp-pane {
         position: relative;
         display: flex;
         flex-direction: column;
         height: 100%;
+        background: #0f172a;
         color: #f8fafc;
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
         font-size: 12px;
         box-sizing: border-box;
+        padding: 0 !important;
+        margin: 0 !important;
     }
     .gpx-drop-overlay {
         position: absolute;
@@ -2102,7 +2007,7 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 10px 10px;
+        padding: 8px 8px;
         border-bottom: 1px solid rgba(148, 163, 184, 0.18);
     }
     .cc-header-btns { display: flex; gap: 5px; align-items: center; }
@@ -2122,16 +2027,16 @@
     .cc-body {
         flex: 1;
         overflow-y: auto;
-        padding: 10px 10px 14px;
+        padding: 6px 6px 12px;
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 7px;
     }
     .cc-section {
         background: rgba(255, 255, 255, 0.04);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        border-radius: 8px;
-        padding: 8px 9px;
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 7px;
+        padding: 7px 8px;
     }
     .cc-label {
         display: flex;
@@ -2140,17 +2045,17 @@
         font-size: 11px;
         font-weight: 600;
         color: #94a3b8;
-        margin-bottom: 6px;
+        margin-bottom: 5px;
     }
     .cc-hint {
-        margin-top: 5px;
+        margin-top: 4px;
         font-size: 10px;
         color: #94a3b8;
     }
     .cc-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
     .cc-checks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; font-size: 11px; }
     .cc-input, .cc-select {
-        background: rgba(2, 6, 23, 0.6);
+        background: rgba(2, 6, 23, 0.65);
         color: #f8fafc;
         border: 1px solid rgba(148, 163, 184, 0.25);
         border-radius: 6px;
@@ -2175,7 +2080,7 @@
         bottom: 72px;
         left: 16px;
         width: min(860px, calc(100vw - 340px));
-        background: rgba(15, 23, 42, 0.93);
+        background: rgba(15, 23, 42, 0.94);
         backdrop-filter: blur(14px);
         -webkit-backdrop-filter: blur(14px);
         border: 1px solid rgba(148, 163, 184, 0.25);
@@ -2283,30 +2188,25 @@
     .leg-pill--alert { border-color: #ef4444; background: rgba(220, 38, 38, 0.18); }
     .badge { background: #334155; padding: 1px 5px; border-radius: 4px; }
 
-    /* TRANSPOSED TABLE */
+    /* COMPACT 3-ROW TABLE WITH FRAME-ONLY ACTIVE HIGHLIGHT */
     .table-wrap {
-        max-height: 240px;
+        max-height: 114px;
         overflow: auto;
         border: 1px solid rgba(148, 163, 184, 0.2);
         border-radius: 8px;
     }
     table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
-    th, td { padding: 4px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); text-align: left; white-space: nowrap; }
-    th { background: #0f172a; color: #94a3b8; font-weight: 600; }
-    .transposed-table thead th { position: sticky; top: 0; z-index: 2; }
-    .transposed-table .sticky-col {
-        position: sticky;
-        left: 0;
-        z-index: 3;
-        background: #0f172a;
-        border-right: 1px solid rgba(148, 163, 184, 0.25);
-    }
-    .transposed-table thead .sticky-col { z-index: 4; }
-    .transposed-table td, .transposed-table .time-col { cursor: pointer; }
-    .col-alert { box-shadow: inset 0 3px 0 #ef4444; }
-    .col-selected { outline: 1px solid #22d3ee; background: rgba(34, 211, 238, 0.16) !important; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); text-align: left; white-space: nowrap; }
+    th { background: #0f172a; position: sticky; top: 0; z-index: 2; color: #94a3b8; font-weight: 600; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { filter: brightness(1.12); }
     .row-alert { box-shadow: inset 3px 0 0 #ef4444; }
-    .row-selected { outline: 1px solid #22d3ee; background: rgba(34, 211, 238, 0.14); }
+    .row-selected td {
+        border-top: 2px solid #22d3ee;
+        border-bottom: 2px solid #22d3ee;
+    }
+    .row-selected td:first-child { border-left: 2px solid #22d3ee; }
+    .row-selected td:last-child { border-right: 2px solid #22d3ee; }
     .dir-arrow { display: inline-block; font-weight: bold; }
     .empty-hint { color: #94a3b8; font-style: italic; padding: 4px 0; }
 
@@ -2349,8 +2249,8 @@
     .guide-body p { margin: 0 0 8px; }
     .guide-body code { background: rgba(255, 255, 255, 0.08); padding: 1px 4px; border-radius: 4px; }
     .guide-credit {
-        margin-top: 14px;
-        padding-top: 10px;
+        margin-top: 10px;
+        padding-top: 8px;
         border-top: 1px solid rgba(148, 163, 184, 0.16);
         text-align: center;
         font-size: 10px;
