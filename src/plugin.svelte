@@ -513,7 +513,7 @@
     import { onDestroy, onMount } from 'svelte';
     import bcast from '@windy/broadcast';
     import { map } from '@windy/map';
-    import { store } from '@windy/store';
+    import store from '@windy/store';
     import { getPointForecastData } from '@windy/fetch';
     import config from './pluginConfig';
     import { StoreGuard } from './utils/storeGuard';
