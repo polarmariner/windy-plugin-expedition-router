@@ -1,16 +1,15 @@
 import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
-    name: 'windy-plugin-my-plugin',
-    version: '0.1.0',
-    icon: '🔌',
-    title: 'This is my first plugin',
-    description: 'This is my first plugin.',
-    author: 'John Doe (optional company name)',
-    repository: 'https://github.com/windycom/windy-plugin-template',
-    desktopUI: 'rhpane',
-    mobileUI: 'fullscreen',
-    routerPath: '/my-plugin',
+    name: 'windy-plugin-expedition-router',
+    version: '1.0.0',
+    icon: '🧭',
+    title: 'Marine Passage Planner',
+    description: 'Offshore & coastal passage planning with per-leg speeds, DDM waypoints, split wave/swell, ocean currents, tides, and PDF export.',
+    author: 'Julian McGale',
+    desktopUI: 'embedded',
+    mobileUI: 'small',
+    routerPath: '/expedition-router',
     private: true,
 };
 
