@@ -2,7 +2,7 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
     name: 'windy-plugin-expedition-router',
-    version: '1.0.4',
+    version: '1.0.5',
     title: 'Marine Passage Planner',
     icon: '🧭',
     description: 'Route planning and weather table for expedition vessels with optional local NMEA positioning and tide',
