@@ -1,18 +1,19 @@
 <svelte:window
-    on:keydown={(e) => e.key === 'Escape' && (popoutOpen = false, guideOpen = false)}
-    on:pointermove={onPointerMove}
-    on:pointerup={onPointerUp}
+    on:keydown={(e) => e.key === 'Escape' && ((popoutOpen = false), (guideOpen = false))}
 />
 
-<!-- RIGHT-HAND CONTROL CENTRE -->
-<aside
-    class="exp-control-centre {controlsCollapsed ? 'exp-control-centre--collapsed' : ''}"
+<div class="plugin__mobile-header">
+    {title}
+</div>
+
+<section
+    class="plugin__content exp-pane"
     on:dragenter={onGpxDragEnter}
     on:dragover={onGpxDragOver}
     on:dragleave={onGpxDragLeave}
     on:drop={onGpxDrop}
 >
-    {#if gpxDragOver && !controlsCollapsed}
+    {#if gpxDragOver}
         <div class="gpx-drop-overlay">
             <div class="gpx-drop-box">
                 <span class="gpx-drop-icon">📂</span>
@@ -21,28 +22,71 @@
         </div>
     {/if}
 
-    <div class="cc-header">
-        {#if !controlsCollapsed}
-            <span class="cc-title">⚙ Route Controls</span>
-        {/if}
-        <div class="cc-header-btns">
-            {#if !controlsCollapsed}
-                {#if samples.length > 0}
-                    <button class="pill-btn" on:click={printPassagePdf} title="Print passage forecast PDF">
-                        PDF ({pdfStepHours}h)
-                    </button>
-                {/if}
-                <button class="pill-btn" on:click={() => (guideOpen = true)} title="User Guide">?</button>
+    <!-- Header with clear Close button -->
+    <div class="exp-top-header">
+        <div class="exp-top-left">
+            <span class="exp-title">{title}</span>
+            <span class="exp-meta">
+                {waypoints.length} WP{waypoints.length === 1 ? '' : 's'} · {totalDistanceNm.toFixed(1)} NM
+            </span>
+        </div>
+        <div class="exp-top-actions">
+            {#if samples.length > 0}
+                <button class="pill-btn" on:click={() => (popoutOpen = true)} title="Full-screen forecast table">
+                    Table
+                </button>
+                <button class="pill-btn" on:click={printPassagePdf} title="Print passage forecast PDF">
+                    PDF ({pdfStepHours}h)
+                </button>
             {/if}
-            <button class="pill-btn" on:click={() => (controlsCollapsed = !controlsCollapsed)} title={controlsCollapsed ? 'Expand Controls' : 'Collapse Controls'}>
-                {controlsCollapsed ? '«' : '»'}
+            <button class="pill-btn" on:click={() => (guideOpen = true)} title="User Guide">?</button>
+            <button
+                class="close-btn"
+                type="button"
+                title="Close {title}"
+                aria-label="Close {title}"
+                on:click={closePlugin}
+            >
+                ×
             </button>
         </div>
     </div>
 
-    {#if !controlsCollapsed}
-        <div class="cc-body">
-            <!-- Primary Actions -->
+    <!-- Primary Tabs -->
+    <div class="exp-tabs">
+        <button class:active={activeTab === 'route'} on:click={() => (activeTab = 'route')}>
+            Route
+        </button>
+        <button class:active={activeTab === 'forecast'} on:click={() => (activeTab = 'forecast')}>
+            Forecast {samples.length > 0 ? `(${samples.length})` : ''}
+        </button>
+        <button class:active={activeTab === 'settings'} on:click={() => (activeTab = 'settings')}>
+            Settings
+        </button>
+    </div>
+
+    <!-- Always-accessible Scrubber when samples exist -->
+    {#if samples.length > 0}
+        <div class="scrubber-strip">
+            <span class="scrub-badge">
+                {formatEta(samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.ts)} {useLocalTime ? 'LOC' : 'UTC'}
+                · L{(samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.legIndex ?? 0) + 1}
+                · {samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.windKt ?? '—'}kt
+            </span>
+            <input
+                type="range"
+                min="0"
+                max={samples.length - 1}
+                step="1"
+                value={selectedRowIdx >= 0 ? selectedRowIdx : 0}
+                on:input={(e) => selectSampleRow(samples[Number(e.currentTarget.value)], Number(e.currentTarget.value))}
+            />
+        </div>
+    {/if}
+
+    <div class="exp-scroll-body">
+        <!-- TAB 1: ROUTE -->
+        {#if activeTab === 'route'}
             <div class="cc-section">
                 <div class="cc-row">
                     <button class="pill-btn {plotting ? 'pill-btn--amber' : ''}" on:click={() => (plotting = !plotting)}>
@@ -51,22 +95,26 @@
                     <button class="pill-btn" on:click={() => (routeEditorOpen = !routeEditorOpen)}>
                         {routeEditorOpen ? 'Hide WPs' : 'Edit WPs'}
                     </button>
-                    <button class="pill-btn pill-btn--green" on:click={sampleWeatherAlongRoute} disabled={sampling || waypoints.length < 2}>
+                    <button
+                        class="pill-btn pill-btn--green"
+                        on:click={sampleWeatherAlongRoute}
+                        disabled={sampling || waypoints.length < 2}
+                    >
                         {sampling ? `${sampleProgress}` : 'Calculate'}
                     </button>
+                    {#if sampling}
+                        <button class="pill-btn pill-btn--red" on:click={cancelSampling}>Stop</button>
+                    {/if}
                 </div>
 
-                <!-- Route Default Speed + Collapsible Waypoint & Leg Editor -->
                 {#if routeEditorOpen}
                     <div class="cc-wp-drawer">
                         <div class="wp-row" style="margin-bottom: 6px;">
                             <label class="cc-field">
-                                Route Default Spd:
+                                Default Spd:
                                 <input class="num-input" type="number" step="0.5" min="1" max="40" bind:value={defaultRouteSpeedKt} /> kt
                             </label>
-                            <button class="pill-btn" on:click={applyDefaultSpeedToAllLegs} title="Apply default speed to all existing legs">
-                                Apply All
-                            </button>
+                            <button class="pill-btn" on:click={applyDefaultSpeedToAllLegs}>Apply All</button>
                         </div>
 
                         {#each waypoints as wp, i}
@@ -86,7 +134,7 @@
                                             Spd:
                                             <input class="num-input" type="number" step="0.5" min="1" max="40" bind:value={wp.legSpeedKt} on:change={recalculateRoute} /> kt
                                         </label>
-                                        <button class="pill-btn" on:click={() => insertMidWaypoint(i)}>+ Mid WP</button>
+                                        <button class="pill-btn" on:click={() => insertMidWaypoint(i)}>+ Mid</button>
                                     </div>
                                 {/if}
                             </div>
@@ -114,45 +162,11 @@
                 </div>
             </div>
 
-            <!-- Direct Thresholds -->
-            <div class="cc-section">
-                <div class="cc-label">Alert Thresholds</div>
-                <div class="cc-row">
-                    <label class="cc-field">
-                        Wave ≤ <input class="num-input" type="number" step="0.2" min="0.2" bind:value={maxWaveLimitM} on:change={onThresholdChange} /> m
-                    </label>
-                    <label class="cc-field">
-                        Wind ≤ <input class="num-input" type="number" step="1" min="5" bind:value={maxWindLimitKt} on:change={onThresholdChange} /> kt
-                    </label>
-                </div>
-            </div>
-
-            <!-- Model & Intervals -->
-            <div class="cc-section">
-                <div class="cc-label">Model & Sampling</div>
-                <div class="cc-row">
-                    <select class="cc-select" bind:value={selectedModel} on:change={saveWorkingState}>
-                        <option value="auto">Auto (Map)</option>
-                        <option value="ecmwf">ECMWF</option>
-                        <option value="gfs">GFS</option>
-                    </select>
-                    <select class="cc-select" bind:value={stepMinutes} on:change={saveWorkingState}>
-                        <option value={60}>1h step</option>
-                        <option value={30}>30m step</option>
-                    </select>
-                    <select class="cc-select" bind:value={pdfStepHours} on:change={saveWorkingState}>
-                        <option value={1}>PDF 1h</option>
-                        <option value={3}>PDF 3h</option>
-                        <option value={6}>PDF 6h</option>
-                    </select>
-                </div>
-            </div>
-
             <!-- Live NMEA -->
             <div class="cc-section">
                 <div class="cc-label">Live NMEA Ship Position</div>
                 <div class="cc-row">
-                    <input class="cc-input" type="text" bind:value={nmeaWsUrl} placeholder="ws://localhost:8085" />
+                    <input class="cc-input" style="flex: 1;" type="text" bind:value={nmeaWsUrl} placeholder="ws://localhost:8085" />
                     <button class="pill-btn {nmeaConnected ? 'pill-btn--amber' : ''}" on:click={toggleNmeaWs}>
                         {nmeaConnected ? 'Disc' : 'Conn'}
                     </button>
@@ -163,20 +177,6 @@
                         <button class="pill-btn pill-btn--blue" on:click={snapWp1ToShip}>Snap WP1</button>
                     </div>
                 {/if}
-            </div>
-
-            <!-- Global Tides -->
-            <div class="cc-section">
-                <div class="cc-label">
-                    WorldTides API (7d Cached)
-                </div>
-                <div class="cc-row">
-                    <input class="cc-input" style="flex: 1;" type="password" bind:value={worldTidesKey} on:change={saveTideKey} placeholder="WorldTides key" />
-                    <select class="cc-select" bind:value={tidePrecision} on:change={saveWorkingState} title="Coarse saves credits offshore; Accurate is best for coastal passages">
-                        <option value="coarse">Coarse</option>
-                        <option value="accurate">Accurate</option>
-                    </select>
-                </div>
             </div>
 
             <!-- Saved Routes & GPX -->
@@ -205,102 +205,12 @@
                 </div>
             </div>
 
-            <!-- Table Columns -->
-            <div class="cc-section">
-                <div class="cc-label">Table Columns</div>
-                <div class="cc-checks">
-                    <label><input type="checkbox" bind:checked={cols.icon} on:change={saveWorkingState} /> Wx</label>
-                    <label><input type="checkbox" bind:checked={cols.wind} on:change={saveWorkingState} /> Wind</label>
-                    <label><input type="checkbox" bind:checked={cols.waves} on:change={saveWorkingState} /> Waves</label>
-                    <label><input type="checkbox" bind:checked={cols.wavePower} on:change={saveWorkingState} /> W.Pwr</label>
-                    <label><input type="checkbox" bind:checked={cols.current} on:change={saveWorkingState} /> Current</label>
-                    <label><input type="checkbox" bind:checked={cols.tide} on:change={saveWorkingState} /> Tide</label>
-                    <label><input type="checkbox" bind:checked={cols.precip} on:change={saveWorkingState} /> Precip</label>
-                    <label><input type="checkbox" bind:checked={cols.vis} on:change={saveWorkingState} /> Vis/Cld</label>
-                    <label><input type="checkbox" bind:checked={cols.pressure} on:change={saveWorkingState} /> MSLP</label>
-                    <label><input type="checkbox" bind:checked={cols.temp} on:change={saveWorkingState} /> Temp</label>
-                    <label><input type="checkbox" bind:checked={cols.astro} on:change={saveWorkingState} /> Sunrise</label>
-                </div>
-            </div>
-
-            <!-- PDF Columns -->
-            <div class="cc-section">
-                <div class="cc-label">PDF Printout Columns</div>
-                <div class="cc-checks">
-                    <label><input type="checkbox" bind:checked={pdfCols.icon} on:change={saveWorkingState} /> Wx</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.wind} on:change={saveWorkingState} /> Wind</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.waves} on:change={saveWorkingState} /> Waves</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.wavePower} on:change={saveWorkingState} /> W.Pwr</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.current} on:change={saveWorkingState} /> Current</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.tide} on:change={saveWorkingState} /> Tide</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.precip} on:change={saveWorkingState} /> Precip</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.vis} on:change={saveWorkingState} /> Vis/Cld</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.pressure} on:change={saveWorkingState} /> MSLP</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.temp} on:change={saveWorkingState} /> Temp</label>
-                    <label><input type="checkbox" bind:checked={pdfCols.astro} on:change={saveWorkingState} /> Sunrise</label>
-                </div>
-            </div>
-
-            <div class="cc-row" style="margin-top: 2px;">
-                <button class="pill-btn" on:click={resetWidgetPosition}>Reset Viewer Pos</button>
-                <button class="pill-btn pill-btn--ghost" on:click={() => bcast.emit('rqstClose', 'expedition-router')}>Close Plugin</button>
-            </div>
-        </div>
-    {/if}
-</aside>
-
-<!-- FLOATING VIEWING CENTRE -->
-<div
-    class="exp-viewer {minimized ? 'exp-viewer--min' : ''}"
-    style={widgetPos ? `left: ${widgetPos.left}px; top: ${widgetPos.top}px; bottom: auto; transform: none;` : ''}
->
-    <header class="exp-header" on:pointerdown={onHeaderPointerDown} title="Drag Viewing Centre">
-        <div class="exp-brand">
-            <span class="exp-title">{title}</span>
-            <span class="exp-meta">
-                {waypoints.length} WP{waypoints.length === 1 ? '' : 's'} · {totalDistanceNm.toFixed(1)} NM
-                {#if samples.length > 0}
-                    · {formatEta(samples[0].ts)} → {formatEta(samples[samples.length - 1].ts)} {useLocalTime ? 'LOC' : 'UTC'}
-                {/if}
-            </span>
-        </div>
-
-        <div class="exp-actions" on:pointerdown|stopPropagation>
-            {#if samples.length > 0}
-                <button class="pill-btn" on:click={() => (popoutOpen = true)}>Pop-Out</button>
-            {/if}
-            <button class="pill-btn" on:click={() => (minimized = !minimized)} title={minimized ? 'Expand' : 'Minimize'}>
-                {minimized ? '▲' : '▼'}
-            </button>
-        </div>
-    </header>
-
-    <!-- Scrubber (Always visible when samples exist, even when minimized) -->
-    {#if samples.length > 0}
-        <div class="scrubber-strip">
-            <span class="scrub-badge">
-                {formatEta(samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.ts)} {useLocalTime ? 'LOC' : 'UTC'}
-                · L{(samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.legIndex ?? 0) + 1}
-                · {samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.windKt ?? '—'}kt
-            </span>
-            <input
-                type="range"
-                min="0"
-                max={samples.length - 1}
-                step="1"
-                value={selectedRowIdx >= 0 ? selectedRowIdx : 0}
-                on:input={(e) => selectSampleRow(samples[Number(e.currentTarget.value)], Number(e.currentTarget.value))}
-            />
-        </div>
-    {/if}
-
-    {#if !minimized}
-        <div class="exp-body">
+        <!-- TAB 2: FORECAST -->
+        {:else if activeTab === 'forecast'}
             {#if sampleStatus}
                 <div class="status-line">{sampleStatus}</div>
             {/if}
 
-            <!-- Leg Summary Strip -->
             {#if legSummaries.length > 0}
                 <div class="leg-summary-strip">
                     {#each legSummaries as ls}
@@ -312,7 +222,6 @@
                 </div>
             {/if}
 
-            <!-- Compact 4-Row Auto-Scrolling Forecast Table -->
             {#if samples.length > 0}
                 <div class="table-wrap">
                     <table>
@@ -385,12 +294,93 @@
                         </tbody>
                     </table>
                 </div>
+            {:else}
+                <div class="empty-hint">Plot at least 2 waypoints on the Route tab and click Calculate.</div>
             {/if}
-        </div>
-    {/if}
-</div>
 
-<!-- Medium-Sized Pop-Out User Guide (Captain's Field Notes + Technical Truth) -->
+        <!-- TAB 3: SETTINGS -->
+        {:else if activeTab === 'settings'}
+            <div class="cc-section">
+                <div class="cc-label">Alert Thresholds</div>
+                <div class="cc-row">
+                    <label class="cc-field">
+                        Wave ≤ <input class="num-input" type="number" step="0.2" min="0.2" bind:value={maxWaveLimitM} on:change={onThresholdChange} /> m
+                    </label>
+                    <label class="cc-field">
+                        Wind ≤ <input class="num-input" type="number" step="1" min="5" bind:value={maxWindLimitKt} on:change={onThresholdChange} /> kt
+                    </label>
+                </div>
+            </div>
+
+            <div class="cc-section">
+                <div class="cc-label">Model & Sampling</div>
+                <div class="cc-row">
+                    <select class="cc-select" bind:value={selectedModel} on:change={saveWorkingState}>
+                        <option value="auto">Auto (Map)</option>
+                        <option value="ecmwf">ECMWF</option>
+                        <option value="gfs">GFS</option>
+                    </select>
+                    <select class="cc-select" bind:value={stepMinutes} on:change={saveWorkingState}>
+                        <option value={60}>1h step</option>
+                        <option value={30}>30m step</option>
+                    </select>
+                    <select class="cc-select" bind:value={pdfStepHours} on:change={saveWorkingState}>
+                        <option value={1}>PDF 1h</option>
+                        <option value={3}>PDF 3h</option>
+                        <option value={6}>PDF 6h</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="cc-section">
+                <div class="cc-label">WorldTides API (7d Cached)</div>
+                <div class="cc-row">
+                    <input class="cc-input" style="flex: 1;" type="password" bind:value={worldTidesKey} on:change={saveTideKey} placeholder="WorldTides key" />
+                    <select class="cc-select" bind:value={tidePrecision} on:change={saveWorkingState}>
+                        <option value="coarse">Coarse</option>
+                        <option value="accurate">Accurate</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="cc-section">
+                <div class="cc-label">Table Columns</div>
+                <div class="cc-checks">
+                    <label><input type="checkbox" bind:checked={cols.icon} on:change={saveWorkingState} /> Wx</label>
+                    <label><input type="checkbox" bind:checked={cols.wind} on:change={saveWorkingState} /> Wind</label>
+                    <label><input type="checkbox" bind:checked={cols.waves} on:change={saveWorkingState} /> Waves</label>
+                    <label><input type="checkbox" bind:checked={cols.wavePower} on:change={saveWorkingState} /> W.Pwr</label>
+                    <label><input type="checkbox" bind:checked={cols.current} on:change={saveWorkingState} /> Current</label>
+                    <label><input type="checkbox" bind:checked={cols.tide} on:change={saveWorkingState} /> Tide</label>
+                    <label><input type="checkbox" bind:checked={cols.precip} on:change={saveWorkingState} /> Precip</label>
+                    <label><input type="checkbox" bind:checked={cols.vis} on:change={saveWorkingState} /> Vis/Cld</label>
+                    <label><input type="checkbox" bind:checked={cols.pressure} on:change={saveWorkingState} /> MSLP</label>
+                    <label><input type="checkbox" bind:checked={cols.temp} on:change={saveWorkingState} /> Temp</label>
+                    <label><input type="checkbox" bind:checked={cols.astro} on:change={saveWorkingState} /> Sunrise</label>
+                </div>
+            </div>
+
+            <div class="cc-section">
+                <div class="cc-label">PDF Printout Columns</div>
+                <div class="cc-checks">
+                    <label><input type="checkbox" bind:checked={pdfCols.icon} on:change={saveWorkingState} /> Wx</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.wind} on:change={saveWorkingState} /> Wind</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.waves} on:change={saveWorkingState} /> Waves</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.wavePower} on:change={saveWorkingState} /> W.Pwr</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.current} on:change={saveWorkingState} /> Current</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.tide} on:change={saveWorkingState} /> Tide</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.precip} on:change={saveWorkingState} /> Precip</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.vis} on:change={saveWorkingState} /> Vis/Cld</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.pressure} on:change={saveWorkingState} /> MSLP</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.temp} on:change={saveWorkingState} /> Temp</label>
+                    <label><input type="checkbox" bind:checked={pdfCols.astro} on:change={saveWorkingState} /> Sunrise</label>
+                </div>
+            </div>
+        {/if}
+    </div>
+</section>
+
+<!-- User Guide Modal -->
 {#if guideOpen}
     <div class="modal-backdrop" on:click|self={() => (guideOpen = false)}>
         <div class="guide-modal">
@@ -400,22 +390,16 @@
             </div>
             <div class="guide-body">
                 <h3>Quick Start on the Bridge</h3>
-                <p>1. Set your <strong>Route Default Spd</strong> if needed, click <strong>Plot Waypoints</strong>, and click along your intended track (or drop a <code>.gpx</code> file onto the Control Centre). 2. Open <strong>Edit WPs</strong> to fine-tune DDM coordinates, insert mid-leg waypoints, or give an individual leg a slower/faster speed for weather routing. 3. Choose your Departure time (UTC or Local) and click green <strong>Calculate</strong>. 4. Scrub the timeline in the Viewing Centre to watch your ETA, weather, current alignment, and the cyan vessel marker step down the track.</p>
+                <p>1. Set your <strong>Default Spd</strong> if needed, click <strong>Plot Waypoints</strong>, and click along your intended track (or drop a <code>.gpx</code> file onto the panel). 2. Open <strong>Edit WPs</strong> to fine-tune DDM coordinates, insert mid-leg waypoints, or give an individual leg a slower/faster speed. 3. Choose your Departure time (UTC or Local) and click green <strong>Calculate</strong>. 4. Scrub the timeline to step your ETA and vessel marker down the track.</p>
 
-                <h3>What Each Number Means — And Where It Comes From</h3>
-                <p><strong>ETAs & Leg Speeds:</strong> Arrival times are calculated straight from leg distance (great-circle/rhumb approximation between WPs) and the leg speed you set—never auto-shifted by model currents, so you stay in command of your speed plan. <strong>Wind, Waves & Swell:</strong> Pulled from Windy's selected atmospheric and wave models, splitting wind waves from primary swell (height, period, and direction). <strong>Wave Power:</strong> A deep-water energy estimate (P ≈ 0.49 · Hs² · Te in kW/m) from the dominant wave train—useful for judging how hard sea state will work the hull, though shallow water and refraction change real-world behavior. <strong>Currents, Visibility & Clouds:</strong> Pulled from Open-Meteo Marine and Forecast models. Current cells shade green when setting with your leg bearing (cos alignment above 0.25) and red when opposing (cos alignment below -0.25); treat that as directional context alongside your chart and local knowledge.</p>
-
-                <h3>Why "Nearest-Neighbor" Matters to a Captain</h3>
-                <p>Under the hood, the planner uses <strong>nearest-neighbor timestamp matching</strong>: for each point along your route, it picks the single closest raw forecast step from Windy, Open-Meteo, and WorldTides rather than drawing a curved line between hours. Smoothing between two hourly steps can hide a sharp wind shift or puff—snapping to the closest actual grid step keeps the raw model numbers honest. The status line shows the largest time gap (<code>nearest ≤Xm</code>) between a route ETA and the underlying model step.</p>
-
-                <h3>Global Tides (WorldTides) & Saving Credits</h3>
-                <p>Paste a free/paid key from <code>worldtides.info</code> into the Control Centre (saved locally in your browser). One WorldTides call pulls up to 7 days of heights, which are cached locally by time window and grid cell so shifting departure or re-running within that window spends zero extra credits. Use <strong>Coarse</strong> (~2° grid) offshore so tweaking ocean waypoints does not burn extra calls, and switch to <strong>Accurate</strong> (~0.1° grid) for coastal passages. Note: tide heights show elevation and rising/falling (<code>↑</code>/<code>↓</code>) trend, not localized tidal stream knots.</p>
+                <h3>What Each Number Means</h3>
+                <p><strong>Wind Wave vs. Swell:</strong> Pulled from Windy's wave model, strictly separating wind waves (<code>wwaves</code>) from primary swell (<code>swell1</code>) without falling back to combined sea state. <strong>Wave Power:</strong> Deep-water energy estimate (P ≈ 0.49 · Hs² · Te in kW/m) from the dominant wave train. <strong>Currents, Visibility & Clouds:</strong> Pulled from Open-Meteo Marine and Forecast models.</p>
 
                 <h3>Live NMEA Ship Position</h3>
-                <p>Send NMEA 0183 (<code>RMC</code> / <code>GGA</code>) over TCP from OpenCPN or your shipboard bridge feed to a local WebSocket relay on <code>ws://localhost:8085</code>, click <strong>Conn</strong>, and use <strong>Snap WP1</strong> to start your passage plan from your live fix.</p>
+                <p>Send NMEA 0183 (<code>RMC</code> / <code>GGA</code>) over TCP from OpenCPN or your bridge feed to a local WebSocket relay on <code>ws://localhost:8085</code>, click <strong>Conn</strong>, and use <strong>Snap WP1</strong> to start your passage plan from your live fix.</p>
 
                 <div class="guide-credit">
-                    Marine Passage Planner · v1.0 · Julian McGale (julianmcgale.com)
+                    Marine Passage Planner · v{version} · Julian McGale (julianmcgale.com)
                 </div>
             </div>
         </div>
@@ -474,7 +458,6 @@
                     <tbody>
                         {#each samples as s, idx}
                             <tr
-                                id="exp-row-{idx}"
                                 class="{s.overLimit ? 'row-alert' : ''} {selectedRowIdx === idx ? 'row-selected' : ''}"
                                 on:click={() => selectSampleRow(s, idx)}
                             >
@@ -533,13 +516,21 @@
     import { store } from '@windy/store';
     import { getPointForecastData } from '@windy/fetch';
     import config from './pluginConfig';
+    import { StoreGuard } from './utils/storeGuard';
 
-    const { title } = config;
+    const { name, title, version } = config;
     const STORAGE_KEY = 'exp_router_archives_v1';
-    const POS_STORAGE_KEY = 'exp_router_pos_v1';
     const TIDE_KEY_STORAGE = 'exp_router_worldtides_key_v1';
     const TIDE_CACHE_KEY = 'exp_router_tide_cache_v1';
     const WORK_STATE_KEY = 'exp_router_working_state_v1';
+
+    const MAX_ROUTE_SAMPLES = 20;
+    const REQUEST_CONCURRENCY = 2;
+
+    const storeGuard = new StoreGuard();
+    const pointCache = new Map<string, any>();
+    let activeJobId = 0;
+    let activeAbort: AbortController | null = null;
 
     interface Waypoint {
         lat: number;
@@ -619,6 +610,7 @@
         heights: Array<{ dt: number; height: number }>;
     }
 
+    let activeTab: 'route' | 'forecast' | 'settings' = 'route';
     let waypoints: Waypoint[] = [];
     let legs: LegInfo[] = [];
     let totalDistanceNm = 0;
@@ -626,9 +618,7 @@
     let legSummaries: LegSummary[] = [];
     let selectedRowIdx = -1;
 
-    let controlsCollapsed = false;
     let useLocalTime = false;
-    let minimized = false;
     let routeEditorOpen = false;
     let popoutOpen = false;
     let guideOpen = false;
@@ -649,11 +639,6 @@
     let baseDepartureMs = Date.now();
     let shiftHours = 0;
     let departureInputValue = msToInputString(baseDepartureMs, false);
-
-    let widgetPos: { left: number; top: number } | null = null;
-    let draggingWidget = false;
-    let dragOffsetX = 0;
-    let dragOffsetY = 0;
 
     let nmeaWsUrl = 'ws://localhost:8085';
     let nmeaConnected = false;
@@ -697,12 +682,25 @@
     let vesselMarker: L.Marker | null = null;
     let liveShipMarker: L.Marker | null = null;
 
+    function closePlugin() {
+        bcast.emit('rqstClose', name);
+    }
+
+    function cancelSampling() {
+        activeJobId++;
+        if (activeAbort) {
+            activeAbort.abort();
+            activeAbort = null;
+        }
+        sampling = false;
+        sampleProgress = '';
+    }
+
     onMount(() => {
+        storeGuard.capture();
         try {
             const raw = localStorage.getItem(STORAGE_KEY);
             if (raw) archives = JSON.parse(raw);
-            const posRaw = localStorage.getItem(POS_STORAGE_KEY);
-            if (posRaw) widgetPos = JSON.parse(posRaw);
             const tKey = localStorage.getItem(TIDE_KEY_STORAGE);
             if (tKey) worldTidesKey = tKey;
 
@@ -732,12 +730,14 @@
     });
 
     onDestroy(() => {
+        cancelSampling();
         map.off('click', onMapClick);
         if (wsSocket) {
             wsSocket.close();
             wsSocket = null;
         }
         clearMapLayers();
+        storeGuard.restore();
     });
 
     function applyDefaultSpeedToAllLegs() {
@@ -800,39 +800,6 @@
         if (file && file.name.toLowerCase().endsWith('.gpx')) {
             loadGpxFile(file);
         }
-    }
-
-    function onHeaderPointerDown(e: PointerEvent) {
-        const el = (e.currentTarget as HTMLElement).closest('.exp-viewer') as HTMLElement | null;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        draggingWidget = true;
-        dragOffsetX = e.clientX - rect.left;
-        dragOffsetY = e.clientY - rect.top;
-    }
-
-    function onPointerMove(e: PointerEvent) {
-        if (!draggingWidget) return;
-        const left = Math.max(8, Math.min(window.innerWidth - 360, e.clientX - dragOffsetX));
-        const top = Math.max(8, Math.min(window.innerHeight - 60, e.clientY - dragOffsetY));
-        widgetPos = { left, top };
-    }
-
-    function onPointerUp() {
-        if (!draggingWidget) return;
-        draggingWidget = false;
-        if (widgetPos) {
-            try {
-                localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(widgetPos));
-            } catch {}
-        }
-    }
-
-    function resetWidgetPosition() {
-        widgetPos = null;
-        try {
-            localStorage.removeItem(POS_STORAGE_KEY);
-        } catch {}
     }
 
     function msToInputString(ms: number, local: boolean): string {
@@ -1026,14 +993,19 @@
         recalculateRoute();
     }
 
-    async function fetchOpenMeteoPoint(lat: number, lon: number) {
+    async function fetchOpenMeteoPoint(lat: number, lon: number, signal?: AbortSignal) {
+        const key = `om:${lat.toFixed(2)},${lon.toFixed(2)}`;
+        if (pointCache.has(key)) return pointCache.get(key);
+
         const marineUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&hourly=ocean_current_velocity,ocean_current_direction&forecast_days=7&timezone=UTC`;
         const atmoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&hourly=visibility,cloud_cover&forecast_days=7&timezone=UTC`;
         const [mRes, aRes] = await Promise.all([
-            fetch(marineUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-            fetch(atmoUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+            fetch(marineUrl, { signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+            fetch(atmoUrl, { signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
-        return { marine: mRes?.hourly || null, atmo: aRes?.hourly || null };
+        const result = { marine: mRes?.hourly || null, atmo: aRes?.hourly || null };
+        pointCache.set(key, result);
+        return result;
     }
 
     function matchOpenMeteoIdx(timeArr: string[] | undefined, targetMs: number): { idx: number; diffMs: number } {
@@ -1056,6 +1028,7 @@
         lon: number,
         startMs: number,
         endMs: number,
+        signal?: AbortSignal,
     ): Promise<{ heights: Array<{ dt: number; height: number }> | null; note: string }> {
         const key = worldTidesKey.trim();
         if (!key) return { heights: null, note: '' };
@@ -1081,7 +1054,7 @@
         const startIsoDate = new Date(startMs).toISOString().slice(0, 10);
         const url = `https://www.worldtides.info/api/v3?heights&datum=MSL&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&date=${startIsoDate}&days=7&key=${encodeURIComponent(key)}`;
         try {
-            const resp = await fetch(url);
+            const resp = await fetch(url, { signal });
             const json = await resp.json().catch(() => null);
             const heights: Array<{ dt: number; height: number }> | null = Array.isArray(json?.heights) ? json.heights : null;
             if (heights && heights.length > 0) {
@@ -1296,8 +1269,6 @@
         try {
             if (typeof store?.set === 'function') {
                 store.set('timestamp', s.ts);
-            } else if (typeof (window as any)?.W?.store?.set === 'function') {
-                (window as any).W.store.set('timestamp', s.ts);
             }
         } catch {}
     }
@@ -1371,6 +1342,7 @@
     }
 
     function clearRoute() {
+        cancelSampling();
         waypoints = [];
         legs = [];
         samples = [];
@@ -1415,11 +1387,6 @@
             const fromStore = typeof store?.get === 'function' ? store.get('product') : undefined;
             if (typeof fromStore === 'string' && fromStore.length > 0 && fromStore !== 'icon') return fromStore;
         } catch {}
-        const winStore = (window as any)?.W?.store;
-        if (typeof winStore?.get === 'function') {
-            const m = winStore.get('product');
-            if (typeof m === 'string' && m.length > 0 && m !== 'icon') return m;
-        }
         return 'ecmwf';
     }
 
@@ -1441,20 +1408,26 @@
         return 'rgba(220, 38, 38, 0.44)';
     }
 
-    function fetchPointWithTimeout(model: string, lat: number, lon: number, timeoutMs = 4500): Promise<any> {
-        return new Promise((resolve, reject) => {
+    async function fetchWindyCached(model: string, lat: number, lon: number, timeoutMs = 4500): Promise<any> {
+        const key = `w:${model}:${lat.toFixed(2)},${lon.toFixed(2)}`;
+        if (pointCache.has(key)) return pointCache.get(key);
+
+        const res = await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error('Request timed out')), timeoutMs);
             Promise.resolve()
                 .then(() => getPointForecastData(model as any, { lat, lon }))
-                .then((res) => {
+                .then((r) => {
                     clearTimeout(timer);
-                    resolve(res);
+                    resolve(r);
                 })
                 .catch((err) => {
                     clearTimeout(timer);
                     reject(err);
                 });
         });
+
+        pointCache.set(key, res);
+        return res;
     }
 
     function pickArray(obj: any, keys: string[]): number[] | undefined {
@@ -1504,12 +1477,28 @@
         return list;
     }
 
+    function downsampleTasks<T>(allTasks: T[], maxCount: number): T[] {
+        if (allTasks.length <= maxCount) return allTasks;
+        const sampled: T[] = [];
+        const step = (allTasks.length - 1) / (maxCount - 1);
+        for (let i = 0; i < maxCount; i++) {
+            sampled.push(allTasks[Math.round(i * step)]);
+        }
+        return sampled;
+    }
+
     async function sampleWeatherAlongRoute() {
         if (waypoints.length < 2) {
             sampleStatus = 'Plot at least 2 waypoints first.';
             return;
         }
         if (legs.length === 0) recalculateRoute();
+
+        cancelSampling();
+        const jobId = activeJobId;
+        const controller = new AbortController();
+        activeAbort = controller;
+        const { signal } = controller;
 
         sampling = true;
         sampleProgress = '0%';
@@ -1538,7 +1527,7 @@
                 speedKt: number;
             }
 
-            const tasks: PendingSample[] = [];
+            const rawTasks: PendingSample[] = [];
             for (let i = 0; i < waypoints.length - 1; i++) {
                 const wpA = waypoints[i];
                 const wpB = waypoints[i + 1];
@@ -1550,7 +1539,7 @@
 
                 for (let s = 0; s < steps; s++) {
                     const frac = steps === 1 ? 0 : s / steps;
-                    tasks.push({
+                    rawTasks.push({
                         lat: wpA.lat + (wpB.lat - wpA.lat) * frac,
                         lon: wpA.lon + (wpB.lon - wpA.lon) * frac,
                         ts: currentMs + s * stepMs,
@@ -1562,26 +1551,32 @@
                 currentMs += legMs;
             }
 
+            const tasks = downsampleTasks(rawTasks, MAX_ROUTE_SAMPLES);
+
             let tideHeights: Array<{ dt: number; height: number }> | null = null;
             let tideNote = '';
             if (cols.tide && worldTidesKey.trim() && tasks.length > 0) {
                 const midTask = tasks[Math.floor(tasks.length / 2)];
-                const tRes = await fetchWorldTidesHeights(midTask.lat, midTask.lon, startMs, currentMs);
+                const tRes = await fetchWorldTidesHeights(midTask.lat, midTask.lon, startMs, currentMs, signal);
+                if (signal.aborted || jobId !== activeJobId) return;
                 tideHeights = tRes.heights;
                 tideNote = tRes.note ? ` · ${tRes.note}` : '';
             }
 
             const out: SampleRow[] = new Array(tasks.length);
-            const concurrency = 4;
             let completed = 0;
             let lastErr = '';
             let modelLabel = model;
             let maxNearestDiffMs = 0;
 
-            for (let start = 0; start < tasks.length; start += concurrency) {
-                const batch = tasks.slice(start, start + concurrency);
+            for (let start = 0; start < tasks.length; start += REQUEST_CONCURRENCY) {
+                if (signal.aborted || jobId !== activeJobId) return;
+
+                const batch = tasks.slice(start, start + REQUEST_CONCURRENCY);
                 await Promise.all(
                     batch.map(async (t, offset) => {
+                        if (signal.aborted || jobId !== activeJobId) return;
+
                         const idxTask = start + offset;
                         const row: SampleRow = {
                             lat: t.lat,
@@ -1596,10 +1591,12 @@
 
                         try {
                             const [atmoRes, waveRes, omRes] = await Promise.all([
-                                fetchPointWithTimeout(model, t.lat, t.lon),
-                                fetchPointWithTimeout(waveModel, t.lat, t.lon).catch(() => null),
-                                fetchOpenMeteoPoint(t.lat, t.lon).catch(() => null),
+                                fetchWindyCached(model, t.lat, t.lon),
+                                fetchWindyCached(waveModel, t.lat, t.lon).catch(() => null),
+                                fetchOpenMeteoPoint(t.lat, t.lon, signal).catch(() => null),
                             ]);
+
+                            if (signal.aborted || jobId !== activeJobId) return;
 
                             const payload = atmoRes?.data;
                             const series = payload?.data;
@@ -1658,18 +1655,27 @@
                                         : undefined;
                             }
 
+                            // Strictly separate Wind Wave (wwaves) from Swell (swell1) — no 'waves' fallback
                             const wSeries = waveRes?.data?.data;
                             const { idx: wIdx, diffMs: waveDiffMs } = findClosestIdx(wSeries?.ts, t.ts);
                             let hSigForPower = 0;
                             let tPeriodForPower = 0;
+                            let overallWaveNum = 0;
+
                             if (wIdx >= 0) {
                                 maxNearestDiffMs = Math.max(maxNearestDiffMs, waveDiffMs);
-                                const wWaveArr = pickArray(wSeries, ['wwaves_height', 'windWaveHeight', 'wwaves', 'windWaves', 'waves']);
-                                const wWavePArr = pickArray(wSeries, ['wwaves_period', 'windWavePeriod', 'wwavesPeriod', 'wavesPeriod']);
-                                const wWaveDirArr = pickArray(wSeries, ['wwaves_dir', 'windWaveDir', 'wwavesDir', 'wavesDir']);
+                                const wWaveArr = pickArray(wSeries, ['wwaves_height', 'windWaveHeight', 'wwaves', 'windWaves']);
+                                const wWavePArr = pickArray(wSeries, ['wwaves_period', 'windWavePeriod', 'wwavesPeriod']);
+                                const wWaveDirArr = pickArray(wSeries, ['wwaves_dir', 'windWaveDir', 'wwavesDir']);
+
                                 const swellArr = pickArray(wSeries, ['swell1_height', 'swellHeight', 'swell1', 'swell']);
                                 const swellPArr = pickArray(wSeries, ['swell1_period', 'swellPeriod', 'swell1Period']);
-                                const swellDirArr = pickArray(wSeries, ['swell1_dir', 'swell1Dir', 'swellDir', 'wavesDir']);
+                                const swellDirArr = pickArray(wSeries, ['swell1_dir', 'swell1Dir', 'swellDir']);
+
+                                const totalWaveArr = pickArray(wSeries, ['waves', 'wavesHeight']);
+                                if (totalWaveArr?.[wIdx] != null && !Number.isNaN(totalWaveArr[wIdx])) {
+                                    overallWaveNum = Number(totalWaveArr[wIdx]);
+                                }
 
                                 row.windWaveM =
                                     wWaveArr?.[wIdx] != null ? Number(wWaveArr[wIdx]).toFixed(1) : undefined;
@@ -1738,6 +1744,7 @@
                             const maxWave = Math.max(
                                 parseFloat(row.windWaveM || '0') || 0,
                                 parseFloat(row.swellM || '0') || 0,
+                                overallWaveNum,
                             );
                             row.maxWaveNum = maxWave > 0 ? maxWave : undefined;
                             if (
@@ -1747,6 +1754,7 @@
                                 row.overLimit = true;
                             }
                         } catch (err: any) {
+                            if (signal.aborted || jobId !== activeJobId) return;
                             lastErr = err?.message || String(err);
                         }
 
@@ -1757,19 +1765,28 @@
                 );
             }
 
+            if (signal.aborted || jobId !== activeJobId) return;
+
             samples = out.filter(Boolean);
             legSummaries = buildLegSummaries(samples);
-            if (samples.length > 0) selectSampleRow(samples[0], 0);
+            if (samples.length > 0) {
+                selectSampleRow(samples[0], 0);
+                activeTab = 'forecast';
+            }
             const nearestMin = Math.round(maxNearestDiffMs / 60000);
             const nnLabel = `nearest ≤${nearestMin}m`;
             sampleStatus = lastErr
                 ? `${samples.length} pts (${modelLabel} + ${waveModel} + Open-Meteo, ${nnLabel}${tideNote}) — ${lastErr}`
-                : `${samples.length} pts (${modelLabel} + ${waveModel} + Open-Meteo, ${stepMinutes}m step, ${nnLabel}${tideNote})`;
+                : `${samples.length} pts (${modelLabel} + ${waveModel} + Open-Meteo, ${nnLabel}${tideNote})`;
         } catch (err: any) {
-            sampleStatus = `Error: ${err?.message || String(err)}`;
+            if (!signal.aborted && jobId === activeJobId) {
+                sampleStatus = `Error: ${err?.message || String(err)}`;
+            }
         } finally {
-            sampling = false;
-            sampleProgress = '';
+            if (jobId === activeJobId) {
+                sampling = false;
+                sampleProgress = '';
+            }
         }
     }
 
@@ -1777,17 +1794,17 @@
         const defaultName = archives.find((a) => a.id === activeArchiveId)?.name || 'Option A - Direct';
         const rawName = prompt('Name this route option (exact same name overwrites):', defaultName);
         if (!rawName) return;
-        const name = rawName.trim();
-        if (!name) return;
+        const archiveName = rawName.trim();
+        if (!archiveName) return;
 
         const payload: RouteArchive = {
             id: String(Date.now()),
-            name,
+            name: archiveName,
             departureIso: msToInputString(baseDepartureMs + shiftHours * 3600 * 1000, false),
             waypoints: JSON.parse(JSON.stringify(waypoints)),
         };
 
-        const existingIdx = archives.findIndex((a) => a.name === name);
+        const existingIdx = archives.findIndex((a) => a.name === archiveName);
         if (existingIdx >= 0) {
             payload.id = archives[existingIdx].id;
             archives = archives.map((item, idx) => (idx === existingIdx ? payload : item));
@@ -1826,7 +1843,6 @@
     }
 
     function exportGpx() {
-        const fallbackSpd = Math.max(0.5, Number(defaultRouteSpeedKt) || 10);
         const rtepts = waypoints
             .map((w, i) => `    <rtept lat="${w.lat.toFixed(6)}" lon="${w.lon.toFixed(6)}"><name>WP${i + 1}</name></rtept>`)
             .join('\n');
@@ -1838,7 +1854,6 @@
         a.download = 'marine_passage.gpx';
         a.click();
         URL.revokeObjectURL(url);
-        void fallbackSpd;
     }
 
     function loadGpxFile(file: File) {
@@ -1866,33 +1881,101 @@
 </script>
 
 <style lang="less">
-    /* RIGHT-HAND CONTROL CENTRE */
-    .exp-control-centre {
-        position: fixed;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: 310px;
-        background: rgba(15, 23, 42, 0.96);
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
-        border-left: 1px solid rgba(148, 163, 184, 0.25);
+    .exp-pane {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
         color: #f8fafc;
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
         font-size: 12px;
-        z-index: 950;
+        box-sizing: border-box;
+    }
+
+    .exp-top-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .exp-top-left {
         display: flex;
         flex-direction: column;
-        box-shadow: -8px 0 32px rgba(0, 0, 0, 0.45);
+        min-width: 0;
     }
-    .exp-control-centre--collapsed {
-        width: auto;
-        bottom: auto;
-        top: 12px;
-        right: 12px;
-        border-radius: 999px;
-        border: 1px solid rgba(148, 163, 184, 0.25);
+
+    .exp-title {
+        font-weight: 600;
+        font-size: 13px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
+
+    .exp-meta {
+        color: #94a3b8;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .exp-top-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+    }
+
+    .close-btn {
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        color: #fff;
+        border-radius: 6px;
+        width: 26px;
+        height: 26px;
+        font-size: 17px;
+        line-height: 1;
+        cursor: pointer;
+    }
+    .close-btn:hover {
+        background: rgba(239, 68, 68, 0.7);
+    }
+
+    .exp-tabs {
+        display: flex;
+        gap: 6px;
+        padding: 8px 10px 6px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+
+        button {
+            flex: 1;
+            background: rgba(255, 255, 255, 0.08);
+            color: #cbd5e1;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            padding: 5px 8px;
+            font-size: 12px;
+            cursor: pointer;
+
+            &.active {
+                background: #d97706;
+                color: #fff;
+                font-weight: 600;
+            }
+        }
+    }
+
+    .exp-scroll-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+    }
+
     .gpx-drop-overlay {
         position: absolute;
         inset: 0;
@@ -1916,26 +1999,10 @@
         gap: 8px;
     }
     .gpx-drop-icon { font-size: 28px; }
-    .cc-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 10px 12px;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-    }
-    .cc-header-btns { display: flex; gap: 6px; align-items: center; }
-    .cc-title { font-weight: 600; font-size: 13px; }
-    .cc-body {
-        flex: 1;
-        overflow-y: auto;
-        padding: 10px 12px 14px;
-        display: flex;
-        flex-direction: column;
-        gap: 9px;
-    }
+
     .cc-section {
         background: rgba(255, 255, 255, 0.04);
-        border: 1px solid rgba(148, 163, 184, 0.14);
+        border: 1px solid rgba(148, 163, 184, 0.16);
         border-radius: 8px;
         padding: 8px 10px;
     }
@@ -1962,104 +2029,41 @@
     .cc-field { font-size: 11px; display: flex; align-items: center; gap: 4px; }
     .cc-muted { font-size: 11px; color: #94a3b8; }
     .cc-wp-drawer {
-        max-height: 170px;
+        max-height: 200px;
         overflow-y: auto;
         margin-top: 8px;
         padding-top: 6px;
         border-top: 1px solid rgba(148, 163, 184, 0.16);
     }
-    .guide-credit {
-        margin-top: 14px;
-        padding-top: 10px;
-        border-top: 1px solid rgba(148, 163, 184, 0.16);
-        text-align: center;
-        font-size: 10px;
-        color: #64748b;
-    }
     .mini-link { background: none; border: none; color: #38bdf8; font-size: 10px; cursor: pointer; padding: 0; }
-
-    /* FLOATING VIEWING CENTRE */
-    .exp-viewer {
-        position: fixed;
-        bottom: 18px;
-        left: 20px;
-        width: min(860px, calc(100vw - 350px));
-        background: rgba(15, 23, 42, 0.92);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-        border: 1px solid rgba(148, 163, 184, 0.25);
-        border-radius: 12px;
-        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
-        color: #f8fafc;
-        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
-        font-size: 12px;
-        z-index: 900;
-        overflow: hidden;
-    }
-    .exp-viewer--min { width: min(640px, calc(100vw - 350px)); }
-    .exp-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 10px;
-        padding: 8px 12px;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-        cursor: grab;
-        user-select: none;
-    }
-    .exp-header:active { cursor: grabbing; }
-    .exp-brand {
-        display: flex;
-        align-items: baseline;
-        gap: 10px;
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-    }
-    .exp-title { font-weight: 600; font-size: 13px; letter-spacing: -0.01em; white-space: nowrap; }
-    .exp-meta {
-        color: #94a3b8;
-        font-size: 11px;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .exp-actions {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-shrink: 0;
-        white-space: nowrap;
-    }
 
     .scrubber-strip {
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 6px 12px;
+        padding: 6px 10px;
         background: rgba(2, 6, 23, 0.4);
-        border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.14);
     }
     .scrubber-strip input[type='range'] { flex: 1; }
     .scrub-badge {
         background: rgba(34, 211, 238, 0.16);
         border: 1px solid rgba(34, 211, 238, 0.4);
         color: #67e8f9;
-        padding: 2px 8px;
+        padding: 2px 7px;
         border-radius: 999px;
-        font-size: 11px;
+        font-size: 10px;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
-    .exp-body { padding: 8px 12px 10px; }
-    .status-line { font-size: 11px; color: #93c5fd; margin-bottom: 6px; }
+
+    .status-line { font-size: 11px; color: #93c5fd; }
 
     .pill-btn {
         background: rgba(255, 255, 255, 0.08);
         color: #f1f5f9;
         border: 1px solid rgba(148, 163, 184, 0.25);
-        padding: 4px 10px;
+        padding: 4px 9px;
         border-radius: 999px;
         cursor: pointer;
         font-size: 11px;
@@ -2077,31 +2081,31 @@
     .wp-card { background: rgba(255, 255, 255, 0.05); padding: 5px 7px; border-radius: 6px; margin-bottom: 4px; }
     .wp-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
     .leg-meta { color: #cbd5e1; font-size: 11px; font-variant-numeric: tabular-nums; }
-    .ddm-input { width: 96px; font-size: 11px; }
+    .ddm-input { width: 92px; font-size: 11px; }
     .num-input { width: 46px; font-size: 11px; }
 
-    .leg-summary-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .leg-summary-strip { display: flex; flex-wrap: wrap; gap: 5px; }
     .leg-pill {
         background: rgba(255, 255, 255, 0.05);
         border: 1px solid #475569;
         border-radius: 6px;
-        padding: 3px 8px;
+        padding: 3px 7px;
         font-size: 11px;
         font-variant-numeric: tabular-nums;
     }
     .leg-pill--alert { border-color: #ef4444; background: rgba(220, 38, 38, 0.18); }
     .badge { background: #334155; padding: 1px 5px; border-radius: 4px; }
 
-    .table-wrap { max-height: 150px; overflow: auto; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 8px; }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-    th, td { padding: 5px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); text-align: left; white-space: nowrap; }
+    .table-wrap { max-height: 360px; overflow: auto; border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 5px 7px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); text-align: left; white-space: nowrap; }
     th { background: #0f172a; position: sticky; top: 0; z-index: 1; color: #94a3b8; font-weight: 600; }
     tbody tr { cursor: pointer; }
     tbody tr:hover { background: rgba(255, 255, 255, 0.06); }
     .row-alert { box-shadow: inset 3px 0 0 #ef4444; }
     .row-selected { outline: 1px solid #22d3ee; background: rgba(34, 211, 238, 0.14); }
     .dir-arrow { display: inline-block; font-weight: bold; }
-    .empty-hint { color: #94a3b8; font-style: italic; padding: 4px 0; }
+    .empty-hint { color: #94a3b8; font-style: italic; padding: 6px 0; }
 
     .modal-backdrop {
         position: fixed;
@@ -2141,6 +2145,14 @@
     .guide-body h3:first-child { margin-top: 0; }
     .guide-body p { margin: 0 0 8px; }
     .guide-body code { background: rgba(255, 255, 255, 0.08); padding: 1px 4px; border-radius: 4px; }
+    .guide-credit {
+        margin-top: 14px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(148, 163, 184, 0.16);
+        text-align: center;
+        font-size: 10px;
+        color: #64748b;
+    }
 
     .modal-header {
         display: flex;
@@ -2149,6 +2161,7 @@
         padding: 12px 16px;
         border-bottom: 1px solid rgba(148, 163, 184, 0.2);
     }
+    .exp-actions { display: flex; align-items: center; gap: 6px; }
     .modal-col-bar {
         display: flex;
         flex-wrap: wrap;

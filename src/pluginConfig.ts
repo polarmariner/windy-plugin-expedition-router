@@ -2,13 +2,16 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
     name: 'windy-plugin-expedition-router',
-    version: '1.0.1',
-    icon: '🧭',
+    version: '1.0.4',
     title: 'Marine Passage Planner',
-    description: 'Offshore & coastal passage planning with per-leg speeds, DDM waypoints, split wave/swell, ocean currents, tides, and PDF export.',
-    author: 'Julian McGale (julianmcgale.com)',
-    desktopUI: 'embedded',
-    mobileUI: 'small',
+    icon: '🧭',
+    description: 'Route planning and weather table for expedition vessels with optional local NMEA positioning and tide',
+    author: 'Julian McGale',
+    repository: 'https://github.com/polarmariner/windy-plugin-expedition-router',
+    homepage: 'https://www.julianmcgale.com',
+    desktopUI: 'rhpane',
+    desktopWidth: 420,
+    mobileUI: 'fullscreen',
     routerPath: '/expedition-router',
     private: false,
 };
