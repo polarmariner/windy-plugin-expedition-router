@@ -6,11 +6,11 @@ const config: ExternalPluginConfig = {
     icon: '🧭',
     title: 'Marine Passage Planner',
     description: 'Offshore & coastal passage planning with per-leg speeds, DDM waypoints, split wave/swell, ocean currents, tides, and PDF export.',
-    author: 'Julian McGale',
+    author: 'Julian McGale (julianmcgale.com)',
     desktopUI: 'embedded',
     mobileUI: 'small',
     routerPath: '/expedition-router',
-    private: true,
+    private: false,
 };
 
 export default config;
