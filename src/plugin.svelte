@@ -113,8 +113,8 @@
         <!-- Departure & Timezone -->
         <div class="cc-section">
             <div class="cc-label">
-                Departure ({useLocalTime ? 'Local' : 'UTC'})
-                <button class="mini-link" on:click={toggleTimeZoneMode}>Switch to {useLocalTime ? 'UTC' : 'Local'}</button>
+                Departure ({useLocalTime ? 'LT' : 'Z'})
+                <button class="mini-link" on:click={toggleTimeZoneMode}>Switch to {useLocalTime ? 'Z' : 'LT'}</button>
             </div>
             <div class="cc-row">
                 <input class="cc-input" type="datetime-local" value={departureInputValue} on:change={onDepartureInput} />
@@ -264,24 +264,31 @@
     </div>
 </section>
 
-<!-- FLOATING VIEWING CENTRE (minimized by default, positioned above Windy's bottom timeline) -->
+<!-- FLOATING VIEWING CENTRE (minimized by default, compact above Windy timeline) -->
 <div
     class="exp-viewer {minimized ? 'exp-viewer--min' : ''}"
     style={widgetPos ? `left: ${widgetPos.left}px; top: ${widgetPos.top}px; bottom: auto; transform: none;` : ''}
 >
-    <header class="exp-header" on:pointerdown={onHeaderPointerDown} title="Drag Viewing Centre">
+    <header class="exp-header" on:pointerdown={(e) => onDragStart(e, 'viewer')} title="Drag Viewing Centre">
         <div class="exp-brand">
             <span class="exp-title">{title}</span>
             <span class="exp-meta">
                 {waypoints.length} WP{waypoints.length === 1 ? '' : 's'} · {totalDistanceNm.toFixed(1)} NM
-                {#if samples.length > 0}
-                    · {formatEta(samples[0].ts)} → {formatEta(samples[samples.length - 1].ts)} {useLocalTime ? 'LOC' : 'UTC'}
+                {#if samples.length > 0 && !minimized}
+                    · {formatEta(samples[0].ts)} → {formatEta(samples[samples.length - 1].ts)}{tzShort}
                 {/if}
             </span>
         </div>
 
         <div class="exp-actions" on:pointerdown|stopPropagation>
             {#if samples.length > 0}
+                <button
+                    class="pill-btn {vectorsOpen ? 'pill-btn--blue' : ''}"
+                    on:click={() => (vectorsOpen = !vectorsOpen)}
+                    title="Toggle Ship Vector Compass"
+                >
+                    Vectors
+                </button>
                 <button class="pill-btn" on:click={() => (popoutOpen = true)}>Pop-Out</button>
             {/if}
             <button class="pill-btn" on:click={() => (minimized = !minimized)} title={minimized ? 'Expand' : 'Minimize'}>
@@ -294,9 +301,7 @@
     {#if samples.length > 0}
         <div class="scrubber-strip">
             <span class="scrub-badge">
-                {formatEta(samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.ts)} {useLocalTime ? 'LOC' : 'UTC'}
-                · L{(samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.legIndex ?? 0) + 1}
-                · {samples[selectedRowIdx >= 0 ? selectedRowIdx : 0]?.windKt ?? '—'}kt
+                {formatEta(activeSample?.ts)}{tzShort} · {activeSample?.windKt ?? '—'}kt
             </span>
             <input
                 type="range"
@@ -312,17 +317,11 @@
     {#if !minimized}
         <div class="exp-body">
             {#if sampleStatus}
-                <div class="status-line">{sampleStatus}</div>
-            {/if}
-
-            {#if legSummaries.length > 0}
-                <div class="leg-summary-strip">
-                    {#each legSummaries as ls}
-                        <div class="leg-pill {ls.alerts > 0 ? 'leg-pill--alert' : ''}">
-                            <strong>L{ls.legIndex + 1}</strong> {ls.distNm.toFixed(1)} NM · {ls.startEta}→{ls.endEta} · Max {ls.maxWindKt}kt ·
-                            <span class="badge">{ls.alerts} over</span>
-                        </div>
-                    {/each}
+                <div class="status-line">
+                    {sampleStatus}
+                    {#if calcAgeLabel}
+                        <span class="age-tag">{calcAgeLabel}</span>
+                    {/if}
                 </div>
             {/if}
 
@@ -332,7 +331,7 @@
                     <table>
                         <thead>
                             <tr>
-                                <th>ETA ({useLocalTime ? 'LOC' : 'UTC'})</th>
+                                <th>ETA ({tzShort})</th>
                                 <th>Leg</th>
                                 <th>Spd</th>
                                 {#if cols.icon}<th>Wx</th>{/if}
@@ -409,6 +408,96 @@
     {/if}
 </div>
 
+<!-- OPTIONAL SQUARE SHIP-VECTOR POP-OUT -->
+{#if vectorsOpen && activeSample}
+    {@const windVec = activeSample.windDirDeg != null ? vectorCoords(activeSample.windDirDeg, 68, 30) : null}
+    {@const wwVec = activeSample.windWaveDirDeg != null ? vectorCoords(activeSample.windWaveDirDeg, 64, 32) : null}
+    {@const swVec = activeSample.swellDirDeg != null ? vectorCoords(activeSample.swellDirDeg, 60, 34) : null}
+    {@const currVec = activeSample.currentDirDeg != null ? vectorCoords(activeSample.currentDirDeg, 30, 65) : null}
+    <div
+        class="exp-vector-box"
+        style={vectorPos ? `left: ${vectorPos.left}px; top: ${vectorPos.top}px; bottom: auto;` : ''}
+    >
+        <div class="vec-header" on:pointerdown={(e) => onDragStart(e, 'vector')} title="Drag Vector Compass">
+            <span>COG {String(Math.round(activeSample.legBearing)).padStart(3, '0')}°T</span>
+            <button class="vec-close" on:pointerdown|stopPropagation on:click={() => (vectorsOpen = false)}>×</button>
+        </div>
+
+        <svg class="vec-svg" viewBox="0 0 180 180">
+            <defs>
+                <marker id="exp-arr-wind" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+                </marker>
+                <marker id="exp-arr-wwave" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+                </marker>
+                <marker id="exp-arr-swell" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#a855f7" />
+                </marker>
+                <marker id="exp-arr-curr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#22c55e" />
+                </marker>
+            </defs>
+
+            <!-- True-North Compass Ring -->
+            <circle cx="90" cy="90" r="72" fill="rgba(2, 6, 23, 0.55)" stroke="rgba(148, 163, 184, 0.35)" stroke-width="1.2" />
+            <circle cx="90" cy="90" r="36" fill="none" stroke="rgba(148, 163, 184, 0.14)" stroke-dasharray="2 3" />
+            {#each [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] as deg}
+                {@const p1 = polar(deg, 72)}
+                {@const p2 = polar(deg, deg % 90 === 0 ? 64 : 68)}
+                <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="rgba(148, 163, 184, 0.45)" stroke-width={deg % 90 === 0 ? 1.5 : 1} />
+            {/each}
+            <text x="90" y="13" text-anchor="middle" fill="#f87171" font-size="10" font-weight="700">N</text>
+            <text x="171" y="94" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="600">E</text>
+            <text x="90" y="175" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="600">S</text>
+            <text x="9" y="94" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="600">W</text>
+
+            <!-- Ship Silhouette rotated to True Course (COG) -->
+            <g transform="translate(90, 90) rotate({activeSample.legBearing})">
+                <line x1="0" y1="-22" x2="0" y2="-66" stroke="rgba(248, 250, 252, 0.35)" stroke-width="1" stroke-dasharray="3 3" />
+                <path d="M 0 -22 C 7 -14 9 -6 9 14 L 6 20 L -6 20 L -9 14 C -9 -6 -7 -14 0 -22 Z" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.2" />
+                <rect x="-5" y="1" width="10" height="8" rx="1.5" fill="#334155" />
+            </g>
+
+            <!-- Swell (from) -->
+            {#if showVec.swell && swVec}
+                <line x1={swVec.x1} y1={swVec.y1} x2={swVec.x2} y2={swVec.y2} stroke="#a855f7" stroke-width="2.4" marker-end="url(#exp-arr-swell)" />
+            {/if}
+
+            <!-- Wind Wave (from) -->
+            {#if showVec.wwave && wwVec}
+                <line x1={wwVec.x1} y1={wwVec.y1} x2={wwVec.x2} y2={wwVec.y2} stroke="#38bdf8" stroke-width="2.4" marker-end="url(#exp-arr-wwave)" />
+            {/if}
+
+            <!-- Wind (from) -->
+            {#if showVec.wind && windVec}
+                <line x1={windVec.x1} y1={windVec.y1} x2={windVec.x2} y2={windVec.y2} stroke="#f59e0b" stroke-width="2.8" marker-end="url(#exp-arr-wind)" />
+            {/if}
+
+            <!-- Current (set toward) -->
+            {#if showVec.curr && currVec}
+                <line x1={currVec.x1} y1={currVec.y1} x2={currVec.x2} y2={currVec.y2} stroke="#22c55e" stroke-width="2.4" stroke-dasharray="4 2" marker-end="url(#exp-arr-curr)" />
+            {/if}
+        </svg>
+
+        <!-- Toggleable Vector Legend & Values -->
+        <div class="vec-toggles">
+            <button class="vec-chip {showVec.wind ? 'vec-chip--on' : ''}" style="--c:#f59e0b" on:click={() => (showVec.wind = !showVec.wind)}>
+                Wind {activeSample.windKt ?? '—'}kt
+            </button>
+            <button class="vec-chip {showVec.wwave ? 'vec-chip--on' : ''}" style="--c:#38bdf8" on:click={() => (showVec.wwave = !showVec.wwave)}>
+                W.Wv {activeSample.windWaveM ?? '—'}m
+            </button>
+            <button class="vec-chip {showVec.swell ? 'vec-chip--on' : ''}" style="--c:#a855f7" on:click={() => (showVec.swell = !showVec.swell)}>
+                Swl {activeSample.swellM ?? '—'}m
+            </button>
+            <button class="vec-chip {showVec.curr ? 'vec-chip--on' : ''}" style="--c:#22c55e" on:click={() => (showVec.curr = !showVec.curr)}>
+                Curr {activeSample.currentKt ?? '—'}kt
+            </button>
+        </div>
+    </div>
+{/if}
+
 <!-- Full Pop-Out User Guide (Captain's Field Notes + Technical Truth) -->
 {#if guideOpen}
     <div class="modal-backdrop" on:click|self={() => (guideOpen = false)}>
@@ -419,19 +508,19 @@
             </div>
             <div class="guide-body">
                 <h3>Quick Start on the Bridge</h3>
-                <p>1. Set your <strong>Route Default Spd</strong> if needed, click <strong>Plot Waypoints</strong>, and click along your intended track (or drop a <code>.gpx</code> file onto the Control Centre). Click any waypoint dot on the map to delete it. 2. Open <strong>Edit WPs</strong> to fine-tune DDM coordinates, insert mid-leg waypoints, or give an individual leg a slower/faster speed for weather routing. 3. Choose your Departure time (UTC or Local) and click green <strong>Calculate</strong>. 4. Scrub the timeline in the Viewing Centre to watch your ETA, weather, current alignment, and the cyan vessel marker step down the track.</p>
+                <p>1. Set your <strong>Route Default Spd</strong> if needed, click <strong>Plot Waypoints</strong>, and click along your intended track (or drop a <code>.gpx</code> file onto the Control Centre). Click any waypoint dot on the map to delete it. 2. Open <strong>Edit WPs</strong> to fine-tune DDM coordinates, insert mid-leg waypoints, or give an individual leg a slower/faster speed for weather routing. 3. Choose your Departure time (Z or LT) and click green <strong>Calculate</strong>. 4. Scrub the timeline in the Viewing Centre to watch your ETA, weather, current alignment, and the cyan vessel marker step down the track—and toggle <strong>Vectors</strong> for a live compass view of wind, wind waves, swell, and current set relative to your course.</p>
 
                 <h3>What Each Number Means — And Where It Comes From</h3>
-                <p><strong>ETAs & Leg Speeds:</strong> Arrival times are calculated straight from leg distance (great-circle/rhumb approximation between WPs) and the leg speed you set—never auto-shifted by model currents, so you stay in command of your speed plan. <strong>Wind, Waves & Swell:</strong> Atmospheric wind and primary swell (<code>swell1</code>) are pulled from Windy's selected atmospheric and wave models, while local wind waves (height, period, and direction) are pulled from Open-Meteo Marine so wind sea is never mixed with combined significant wave height. <strong>Wave Power:</strong> Uses Windy's wave energy field (<code>wavesPower</code>) or a deep-water energy estimate (P ≈ 0.49 · Hs² · Te in kW/m) from the dominant wave train—useful for judging how hard sea state will work the hull, though shallow water and refraction change real-world behavior. <strong>Currents, Visibility & Clouds:</strong> Pulled from Open-Meteo Marine and Forecast models. Current cells shade green when setting with your leg bearing (cos alignment above 0.25) and red when opposing (cos alignment below -0.25); treat that as directional context alongside your chart and local knowledge.</p>
+                <p><strong>ETAs & Leg Speeds:</strong> Arrival times are calculated straight from leg distance (great-circle/rhumb approximation between WPs) and the leg speed you set—never auto-shifted by model currents, so you stay in command of your speed plan. <strong>Wind, Waves & Swell:</strong> Atmospheric wind and primary swell (<code>swell1</code>) are pulled from Windy's selected atmospheric and wave models, while local wind waves (height, period, and direction) are pulled from Open-Meteo Marine so wind sea is never mixed with combined significant wave height. <strong>Wave Power:</strong> Uses Windy's wave energy field (<code>wavesPower</code>) or a deep-water energy estimate (P ≈ 0.49 · Hs² · Te in kW/m) from the dominant wave train—useful for judging how hard sea state will work the hull, though shallow water and refraction change real-world behavior. <strong>Currents, Visibility & Clouds:</strong> Pulled from Open-Meteo Marine and Forecast models. Current cells shade green when setting with your leg bearing (cos alignment above 0.25) and red when opposing (cos alignment below -0.25); on the Vector Compass, wind/waves/swell arrows point inward from their direction of origin while the dashed green current arrow points outward in its direction of set.</p>
 
                 <h3>Why "Nearest-Neighbor" Matters to a Captain</h3>
-                <p>Under the hood, the planner uses <strong>nearest-neighbor timestamp matching</strong>: for each point along your route, it picks the single closest raw forecast step from Windy, Open-Meteo, and WorldTides rather than drawing a curved line between hours. Smoothing between two hourly steps can hide a sharp wind shift or puff—snapping to the closest actual grid step keeps the raw model numbers honest. The status line shows the largest time gap (<code>nearest ≤Xm</code>) between a route ETA and the underlying model step.</p>
+                <p>Under the hood, the planner uses <strong>nearest-neighbor timestamp matching</strong>: for each point along your route, it picks the single closest raw forecast step from Windy, Open-Meteo, and WorldTides rather than drawing a curved line between hours. Smoothing between two hourly steps can hide a sharp wind shift or puff—snapping to the closest actual grid step keeps the raw model numbers honest. The status line shows the largest time gap (<code>nearest ≤Xm</code>) between a route ETA and the underlying model step, and your last calculation is saved locally so closing and reopening the plugin restores it without re-fetching.</p>
 
                 <h3>Global Tides (WorldTides) & Saving Credits</h3>
                 <p>Paste a free/paid key from <code>worldtides.info</code> into the Control Centre (saved locally in your browser). One WorldTides call pulls up to 7 days of heights, which are cached locally by time window and grid cell so shifting departure or re-running within that window spends zero extra credits. Use <strong>Coarse</strong> (~2° grid) offshore so tweaking ocean waypoints does not burn extra calls, and switch to <strong>Accurate</strong> (~0.1° grid) for coastal passages. Note: tide heights show elevation and rising/falling (<code>↑</code>/<code>↓</code>) trend, not localized tidal stream knots.</p>
 
                 <h3>Live NMEA Ship Position</h3>
-                <p>Send NMEA 0183 (<code>RMC</code> / <code>GGA</code>) over TCP from OpenCPN or your shipboard bridge feed to a local WebSocket relay on <code>ws://localhost:8085</code>, click <strong>Conn</strong>, and use <strong>Snap WP1</strong> to start your passage plan from your live fix.</p>
+                <p>Send NMEA 0183 (<code>RMC</code> / <code>GGA</code>) over TCP from OpenCPN or your shipboard bridge feed to a local WebSocket relay on <code>ws://localhost:8085</code>, click <strong>Conn</strong>, and use <strong>Snap WP1</strong> to start your passage plan from your live fix. Once connected, the plugin remembers your preference and reconnects automatically when reopened.</p>
 
                 <div class="guide-credit">
                     {title} · v{version} · Julian McGale (julianmcgale.com)
@@ -449,7 +538,7 @@
                 <div>
                     <strong>{title} — Passage Forecast</strong>
                     <span class="exp-meta">
-                        {totalDistanceNm.toFixed(1)} NM · Dep {departureInputValue} {useLocalTime ? 'LOC' : 'UTC'} · Limits: {maxWaveLimitM}m / {maxWindLimitKt}kt
+                        {totalDistanceNm.toFixed(1)} NM · Dep {departureInputValue} {tzShort} · Limits: {maxWaveLimitM}m / {maxWindLimitKt}kt
                     </span>
                 </div>
                 <div class="exp-actions">
@@ -474,7 +563,7 @@
                 <table>
                     <thead>
                         <tr>
-                            <th>ETA ({useLocalTime ? 'LOC' : 'UTC'})</th>
+                            <th>ETA ({tzShort})</th>
                             <th>Leg</th>
                             <th>Spd</th>
                             {#if cols.icon}<th>Wx</th>{/if}
@@ -549,6 +638,11 @@
     </div>
 {/if}
 
+<script context="module" lang="ts">
+    // Persists across plugin close/reopen within the same browser tab
+    const pointCache = new Map<string, any>();
+</script>
+
 <script lang="ts">
     import { onDestroy, onMount } from 'svelte';
     import bcast from '@windy/broadcast';
@@ -561,14 +655,16 @@
     const { name, title, version } = config;
     const STORAGE_KEY = 'exp_router_archives_v1';
     const POS_STORAGE_KEY = 'exp_router_pos_v1';
+    const VEC_POS_STORAGE_KEY = 'exp_router_vec_pos_v1';
     const TIDE_KEY_STORAGE = 'exp_router_worldtides_key_v1';
     const TIDE_CACHE_KEY = 'exp_router_tide_cache_v1';
     const WORK_STATE_KEY = 'exp_router_working_state_v1';
+    const CALC_CACHE_KEY = 'exp_router_last_calc_v1';
+    const NMEA_AUTO_KEY = 'exp_router_nmea_auto_v1';
 
     const REQUEST_CONCURRENCY = 2;
 
     const storeGuard = new StoreGuard();
-    const pointCache = new Map<string, any>();
     let activeJobId = 0;
     let activeAbort: AbortController | null = null;
 
@@ -581,15 +677,6 @@
     interface LegInfo {
         distNm: number;
         bearing: number;
-    }
-
-    interface LegSummary {
-        legIndex: number;
-        distNm: number;
-        startEta: string;
-        endEta: string;
-        maxWindKt: string;
-        alerts: number;
     }
 
     interface SampleRow {
@@ -654,11 +741,12 @@
     let legs: LegInfo[] = [];
     let totalDistanceNm = 0;
     let samples: SampleRow[] = [];
-    let legSummaries: LegSummary[] = [];
     let selectedRowIdx = -1;
+    let calculatedAt: number | null = null;
 
     let useLocalTime = false;
     let minimized = true;
+    let vectorsOpen = false;
     let routeEditorOpen = false;
     let popoutOpen = false;
     let guideOpen = false;
@@ -667,6 +755,13 @@
     let sampling = false;
     let sampleProgress = '';
     let sampleStatus = '';
+
+    let showVec = {
+        wind: true,
+        wwave: true,
+        swell: true,
+        curr: true,
+    };
 
     let defaultRouteSpeedKt = 10;
     let maxWaveLimitM = 2.0;
@@ -681,7 +776,8 @@
     let departureInputValue = msToInputString(baseDepartureMs, false);
 
     let widgetPos: { left: number; top: number } | null = null;
-    let draggingWidget = false;
+    let vectorPos: { left: number; top: number } | null = null;
+    let dragTarget: 'viewer' | 'vector' | null = null;
     let dragOffsetX = 0;
     let dragOffsetY = 0;
 
@@ -727,6 +823,34 @@
     let vesselMarker: L.Marker | null = null;
     let liveShipMarker: L.Marker | null = null;
 
+    $: tzShort = useLocalTime ? 'LT' : 'Z';
+    $: activeSample = samples.length > 0 ? samples[selectedRowIdx >= 0 ? selectedRowIdx : 0] : null;
+    $: calcAgeLabel = formatCalcAge(calculatedAt);
+
+    function formatCalcAge(ts: number | null): string {
+        if (!ts) return '';
+        const mins = Math.max(0, Math.round((Date.now() - ts) / 60000));
+        if (mins < 1) return '(just now)';
+        if (mins < 60) return `(${mins}m ago)`;
+        const hrs = Math.floor(mins / 60);
+        const rem = mins % 60;
+        return `(${hrs}h ${rem}m ago)`;
+    }
+
+    function polar(deg: number, r: number): { x: number; y: number } {
+        const rad = (deg * Math.PI) / 180;
+        return {
+            x: 90 + r * Math.sin(rad),
+            y: 90 - r * Math.cos(rad),
+        };
+    }
+
+    function vectorCoords(deg: number, rStart: number, rEnd: number) {
+        const p1 = polar(deg, rStart);
+        const p2 = polar(deg, rEnd);
+        return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+    }
+
     function closePlugin() {
         bcast.emit('rqstClose', name);
     }
@@ -741,6 +865,24 @@
         sampleProgress = '';
     }
 
+    function saveCalculationCache() {
+        try {
+            if (samples.length === 0) {
+                localStorage.removeItem(CALC_CACHE_KEY);
+                return;
+            }
+            localStorage.setItem(
+                CALC_CACHE_KEY,
+                JSON.stringify({
+                    samples,
+                    sampleStatus,
+                    selectedRowIdx,
+                    calculatedAt,
+                }),
+            );
+        } catch {}
+    }
+
     onMount(() => {
         storeGuard.capture();
         try {
@@ -748,6 +890,8 @@
             if (raw) archives = JSON.parse(raw);
             const posRaw = localStorage.getItem(POS_STORAGE_KEY);
             if (posRaw) widgetPos = JSON.parse(posRaw);
+            const vecPosRaw = localStorage.getItem(VEC_POS_STORAGE_KEY);
+            if (vecPosRaw) vectorPos = JSON.parse(vecPosRaw);
             const tKey = localStorage.getItem(TIDE_KEY_STORAGE);
             if (tKey) worldTidesKey = tKey;
 
@@ -765,10 +909,32 @@
                 if (typeof ws.pdfStepHours === 'number') pdfStepHours = ws.pdfStepHours;
                 if (typeof ws.selectedModel === 'string') selectedModel = ws.selectedModel;
                 if (ws.tidePrecision === 'coarse' || ws.tidePrecision === 'accurate') tidePrecision = ws.tidePrecision;
+                if (typeof ws.nmeaWsUrl === 'string' && ws.nmeaWsUrl.trim()) nmeaWsUrl = ws.nmeaWsUrl;
                 if (ws.cols) cols = { ...cols, ...ws.cols };
                 if (ws.pdfCols) pdfCols = { ...pdfCols, ...ws.pdfCols };
                 syncDepartureInputFromState();
                 recalculateRoute();
+            }
+
+            // Restore last calculation so accidental close/reopen doesn't wipe weather data
+            const calcRaw = localStorage.getItem(CALC_CACHE_KEY);
+            if (calcRaw) {
+                const c = JSON.parse(calcRaw);
+                if (Array.isArray(c.samples) && c.samples.length > 0) {
+                    samples = c.samples;
+                    sampleStatus = typeof c.sampleStatus === 'string' ? c.sampleStatus : '';
+                    calculatedAt = typeof c.calculatedAt === 'number' ? c.calculatedAt : null;
+                    const idx =
+                        typeof c.selectedRowIdx === 'number' && c.selectedRowIdx >= 0 && c.selectedRowIdx < samples.length
+                            ? c.selectedRowIdx
+                            : 0;
+                    selectSampleRow(samples[idx], idx, false);
+                }
+            }
+
+            // Auto-reconnect NMEA if user previously connected
+            if (localStorage.getItem(NMEA_AUTO_KEY) === '1') {
+                connectNmeaWs();
             }
         } catch {
             archives = [];
@@ -780,8 +946,10 @@
         cancelSampling();
         map.off('click', onMapClick);
         if (wsSocket) {
+            wsSocket.onclose = null;
             wsSocket.close();
             wsSocket = null;
+            nmeaConnected = false;
         }
         clearMapLayers();
         storeGuard.restore();
@@ -810,6 +978,7 @@
                     pdfStepHours,
                     selectedModel,
                     tidePrecision,
+                    nmeaWsUrl,
                     cols,
                     pdfCols,
                 }),
@@ -849,36 +1018,47 @@
         }
     }
 
-    function onHeaderPointerDown(e: PointerEvent) {
-        const el = (e.currentTarget as HTMLElement).closest('.exp-viewer') as HTMLElement | null;
+    function onDragStart(e: PointerEvent, target: 'viewer' | 'vector') {
+        const selector = target === 'viewer' ? '.exp-viewer' : '.exp-vector-box';
+        const el = (e.currentTarget as HTMLElement).closest(selector) as HTMLElement | null;
         if (!el) return;
         const rect = el.getBoundingClientRect();
-        draggingWidget = true;
+        dragTarget = target;
         dragOffsetX = e.clientX - rect.left;
         dragOffsetY = e.clientY - rect.top;
     }
 
     function onPointerMove(e: PointerEvent) {
-        if (!draggingWidget) return;
-        const left = Math.max(8, Math.min(window.innerWidth - 360, e.clientX - dragOffsetX));
-        const top = Math.max(8, Math.min(window.innerHeight - 100, e.clientY - dragOffsetY));
-        widgetPos = { left, top };
+        if (!dragTarget) return;
+        const maxRight = dragTarget === 'vector' ? 230 : 340;
+        const left = Math.max(8, Math.min(window.innerWidth - maxRight, e.clientX - dragOffsetX));
+        const top = Math.max(8, Math.min(window.innerHeight - 90, e.clientY - dragOffsetY));
+        if (dragTarget === 'viewer') {
+            widgetPos = { left, top };
+        } else {
+            vectorPos = { left, top };
+        }
     }
 
     function onPointerUp() {
-        if (!draggingWidget) return;
-        draggingWidget = false;
-        if (widgetPos) {
-            try {
+        if (!dragTarget) return;
+        const finished = dragTarget;
+        dragTarget = null;
+        try {
+            if (finished === 'viewer' && widgetPos) {
                 localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(widgetPos));
-            } catch {}
-        }
+            } else if (finished === 'vector' && vectorPos) {
+                localStorage.setItem(VEC_POS_STORAGE_KEY, JSON.stringify(vectorPos));
+            }
+        } catch {}
     }
 
     function resetWidgetPosition() {
         widgetPos = null;
+        vectorPos = null;
         try {
             localStorage.removeItem(POS_STORAGE_KEY);
+            localStorage.removeItem(VEC_POS_STORAGE_KEY);
         } catch {}
     }
 
@@ -914,7 +1094,6 @@
     function toggleTimeZoneMode() {
         useLocalTime = !useLocalTime;
         syncDepartureInputFromState();
-        if (samples.length > 0) legSummaries = buildLegSummaries(samples);
         saveWorkingState();
     }
 
@@ -947,7 +1126,7 @@
                 (s.windKtNum != null && s.windKtNum > limWind) ||
                 (s.maxWaveNum != null && s.maxWaveNum > limWave),
         }));
-        legSummaries = buildLegSummaries(samples);
+        saveCalculationCache();
         saveWorkingState();
     }
 
@@ -1042,16 +1221,21 @@
         }
     }
 
-    function toggleNmeaWs() {
-        if (nmeaConnected && wsSocket) {
-            wsSocket.close();
-            wsSocket = null;
-            nmeaConnected = false;
-            return;
-        }
+    function connectNmeaWs() {
         try {
+            if (wsSocket) {
+                wsSocket.onclose = null;
+                wsSocket.close();
+                wsSocket = null;
+            }
             const sock = new WebSocket(nmeaWsUrl);
-            sock.onopen = () => (nmeaConnected = true);
+            sock.onopen = () => {
+                nmeaConnected = true;
+                try {
+                    localStorage.setItem(NMEA_AUTO_KEY, '1');
+                } catch {}
+                saveWorkingState();
+            };
             sock.onmessage = (ev) => String(ev.data || '').split(/\r?\n/).forEach(handleNmeaSentence);
             sock.onclose = () => (nmeaConnected = false);
             sock.onerror = () => (nmeaConnected = false);
@@ -1059,6 +1243,19 @@
         } catch {
             nmeaConnected = false;
         }
+    }
+
+    function toggleNmeaWs() {
+        if (nmeaConnected && wsSocket) {
+            try {
+                localStorage.removeItem(NMEA_AUTO_KEY);
+            } catch {}
+            wsSocket.close();
+            wsSocket = null;
+            nmeaConnected = false;
+            return;
+        }
+        connectNmeaWs();
     }
 
     function snapWp1ToShip() {
@@ -1183,7 +1380,7 @@
     }
 
     function printPassagePdf() {
-        const tzLabel = useLocalTime ? 'LOC' : 'UTC';
+        const tzLabel = useLocalTime ? 'LT' : 'Z';
         const filtered = samples.filter((_, i) => i % pdfStepHours === 0 || i === samples.length - 1);
         const headers = [
             `<th>ETA (${tzLabel})</th>`,
@@ -1331,7 +1528,7 @@
         });
     }
 
-    function selectSampleRow(s: SampleRow, idx: number) {
+    function selectSampleRow(s: SampleRow, idx: number, syncMapTime = true) {
         if (!s) return;
         selectedRowIdx = idx;
         if (vesselMarker) {
@@ -1346,19 +1543,29 @@
         if (rowEl) {
             rowEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
-        try {
-            if (store && typeof (store as any).set === 'function') {
-                (store as any).set('timestamp', s.ts);
-            } else if (typeof (window as any)?.W?.store?.set === 'function') {
-                (window as any).W.store.set('timestamp', s.ts);
-            }
-        } catch {}
+        if (syncMapTime) {
+            saveCalculationCache();
+            try {
+                if (store && typeof (store as any).set === 'function') {
+                    (store as any).set('timestamp', s.ts);
+                } else if (typeof (window as any)?.W?.store?.set === 'function') {
+                    (window as any).W.store.set('timestamp', s.ts);
+                }
+            } catch {}
+        }
     }
 
     function redrawMap() {
         const savedShip = shipPos;
+        const savedActive = activeSample;
         clearMapLayers();
         if (savedShip) updateLiveShipFix(savedShip.lat, savedShip.lon, savedShip.sogKt);
+        if (savedActive) {
+            vesselMarker = L.marker([savedActive.lat, savedActive.lon], {
+                icon: createVesselIcon(),
+                interactive: false,
+            }).addTo(map);
+        }
         if (waypoints.length === 0) return;
 
         waypoints.forEach((wp, idx) => {
@@ -1373,7 +1580,6 @@
                 className: 'exp-wp-label',
             });
 
-            // Click WP dot to open a compact Delete popup
             const popupEl = document.createElement('div');
             popupEl.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;font-family:-apple-system,sans-serif;';
             const labelEl = document.createElement('strong');
@@ -1447,10 +1653,12 @@
         waypoints = [];
         legs = [];
         samples = [];
-        legSummaries = [];
         selectedRowIdx = -1;
+        calculatedAt = null;
         sampleStatus = '';
         totalDistanceNm = 0;
+        vectorsOpen = false;
+        saveCalculationCache();
         redrawMap();
         saveWorkingState();
     }
@@ -1559,30 +1767,6 @@
         return { idx: bestIdx, diffMs: bestDiff };
     }
 
-    function buildLegSummaries(rows: SampleRow[]): LegSummary[] {
-        const mapByLeg = new Map<number, SampleRow[]>();
-        rows.forEach((r) => {
-            const arr = mapByLeg.get(r.legIndex) || [];
-            arr.push(r);
-            mapByLeg.set(r.legIndex, arr);
-        });
-
-        const list: LegSummary[] = [];
-        for (let i = 0; i < legs.length; i++) {
-            const rList = mapByLeg.get(i) || [];
-            const maxW = rList.reduce((acc, item) => Math.max(acc, item.windKtNum ?? 0), 0);
-            list.push({
-                legIndex: i,
-                distNm: legs[i].distNm,
-                startEta: formatEta(rList[0]?.ts),
-                endEta: formatEta(rList[rList.length - 1]?.ts),
-                maxWindKt: maxW > 0 ? maxW.toFixed(1) : '—',
-                alerts: rList.filter((item) => item.overLimit).length,
-            });
-        }
-        return list;
-    }
-
     async function sampleWeatherAlongRoute() {
         if (waypoints.length < 2) {
             sampleStatus = 'Plot at least 2 waypoints first.';
@@ -1600,8 +1784,8 @@
         sampleProgress = '0%';
         sampleStatus = 'Calculating passage forecast...';
         samples = [];
-        legSummaries = [];
         selectedRowIdx = -1;
+        calculatedAt = null;
         routeEditorOpen = false;
 
         try {
@@ -1749,7 +1933,6 @@
                                         : undefined;
                             }
 
-                            // Windy Wave Model: Swell1 + Total Waves + Wave Power
                             const wSeries = waveRes?.data?.data;
                             const { idx: wIdx, diffMs: waveDiffMs } = findClosestIdx(wSeries?.ts, t.ts);
                             let overallWaveNum = 0;
@@ -1779,7 +1962,6 @@
                                 }
                             }
 
-                            // Open-Meteo Marine: Currents + True Wind Waves (separated from total sea)
                             const omMarine = omRes?.marine;
                             const { idx: omMIdx, diffMs: omMarineDiffMs } = matchOpenMeteoIdx(omMarine?.time, t.ts);
                             if (omMIdx >= 0) {
@@ -1856,13 +2038,15 @@
             if (signal.aborted || jobId !== activeJobId) return;
 
             samples = out.filter(Boolean);
-            legSummaries = buildLegSummaries(samples);
-            if (samples.length > 0) selectSampleRow(samples[0], 0);
+            calculatedAt = Date.now();
             const nearestMin = Math.round(maxNearestDiffMs / 60000);
             const nnLabel = `nearest ≤${nearestMin}m`;
             sampleStatus = lastErr
                 ? `${samples.length} pts (${modelLabel} + ${waveModel} + Open-Meteo, ${nnLabel}${tideNote}) — ${lastErr}`
                 : `${samples.length} pts (${modelLabel} + ${waveModel} + Open-Meteo, ${stepMinutes}m step, ${nnLabel}${tideNote})`;
+
+            if (samples.length > 0) selectSampleRow(samples[0], 0);
+            saveCalculationCache();
         } catch (err: any) {
             if (!signal.aborted && jobId === activeJobId) {
                 sampleStatus = `Error: ${err?.message || String(err)}`;
@@ -2074,7 +2258,7 @@
     }
     .mini-link { background: none; border: none; color: #38bdf8; font-size: 10px; cursor: pointer; padding: 0; }
 
-    /* FLOATING VIEWING CENTRE (safe margin above Windy bottom timeline) */
+    /* FLOATING VIEWING CENTRE (compact & minimized by default) */
     .exp-viewer {
         position: fixed;
         bottom: 72px;
@@ -2092,13 +2276,15 @@
         z-index: 450;
         overflow: hidden;
     }
-    .exp-viewer--min { width: min(560px, calc(100vw - 340px)); }
+    .exp-viewer--min {
+        width: min(440px, calc(100vw - 340px));
+    }
     .exp-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        gap: 10px;
-        padding: 7px 12px;
+        gap: 8px;
+        padding: 6px 10px;
         border-bottom: 1px solid rgba(148, 163, 184, 0.16);
         cursor: grab;
         user-select: none;
@@ -2107,12 +2293,12 @@
     .exp-brand {
         display: flex;
         align-items: baseline;
-        gap: 10px;
+        gap: 8px;
         flex: 1;
         min-width: 0;
         overflow: hidden;
     }
-    .exp-title { font-weight: 600; font-size: 13px; white-space: nowrap; }
+    .exp-title { font-weight: 600; font-size: 12px; white-space: nowrap; }
     .exp-meta {
         color: #94a3b8;
         font-size: 11px;
@@ -2124,7 +2310,7 @@
     .exp-actions {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
         flex-shrink: 0;
         white-space: nowrap;
     }
@@ -2133,7 +2319,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 5px 12px;
+        padding: 4px 10px;
         background: rgba(2, 6, 23, 0.4);
         border-bottom: 1px solid rgba(148, 163, 184, 0.12);
     }
@@ -2142,20 +2328,91 @@
         background: rgba(34, 211, 238, 0.16);
         border: 1px solid rgba(34, 211, 238, 0.4);
         color: #67e8f9;
-        padding: 2px 8px;
+        padding: 2px 7px;
         border-radius: 999px;
         font-size: 11px;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
-    .exp-body { padding: 8px 12px 10px; }
-    .status-line { font-size: 11px; color: #93c5fd; margin-bottom: 6px; }
+    .exp-body { padding: 6px 10px 8px; }
+    .status-line { font-size: 11px; color: #93c5fd; margin-bottom: 5px; }
+    .age-tag { color: #94a3b8; margin-left: 4px; }
+
+    /* SQUARE SHIP-VECTOR POP-OUT */
+    .exp-vector-box {
+        position: fixed;
+        bottom: 165px;
+        left: 16px;
+        width: 214px;
+        background: rgba(15, 23, 42, 0.94);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 12px;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+        color: #f8fafc;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+        z-index: 460;
+        overflow: hidden;
+        user-select: none;
+    }
+    .vec-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 5px 9px;
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+        cursor: grab;
+    }
+    .vec-header:active { cursor: grabbing; }
+    .vec-close {
+        background: transparent;
+        border: none;
+        color: #94a3b8;
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+        padding: 0 2px;
+    }
+    .vec-close:hover { color: #fff; }
+    .vec-svg {
+        display: block;
+        width: 180px;
+        height: 180px;
+        margin: 4px auto 2px;
+    }
+    .vec-toggles {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        padding: 4px 7px 7px;
+    }
+    .vec-chip {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        color: #64748b;
+        border-radius: 6px;
+        padding: 3px 5px;
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+        text-align: center;
+        white-space: nowrap;
+    }
+    .vec-chip--on {
+        border-color: var(--c);
+        color: #f8fafc;
+        background: color-mix(in srgb, var(--c) 18%, transparent);
+    }
 
     .pill-btn {
         background: rgba(255, 255, 255, 0.08);
         color: #f1f5f9;
         border: 1px solid rgba(148, 163, 184, 0.25);
-        padding: 4px 9px;
+        padding: 3px 8px;
         border-radius: 999px;
         cursor: pointer;
         font-size: 11px;
@@ -2175,18 +2432,6 @@
     .leg-meta { color: #cbd5e1; font-size: 11px; font-variant-numeric: tabular-nums; }
     .ddm-input { width: 92px; font-size: 11px; }
     .num-input { width: 46px; font-size: 11px; }
-
-    .leg-summary-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-    .leg-pill {
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid #475569;
-        border-radius: 6px;
-        padding: 3px 8px;
-        font-size: 11px;
-        font-variant-numeric: tabular-nums;
-    }
-    .leg-pill--alert { border-color: #ef4444; background: rgba(220, 38, 38, 0.18); }
-    .badge { background: #334155; padding: 1px 5px; border-radius: 4px; }
 
     /* COMPACT 3-ROW TABLE WITH FRAME-ONLY ACTIVE HIGHLIGHT */
     .table-wrap {
